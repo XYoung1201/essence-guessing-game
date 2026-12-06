@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f8f7f2">
+  <title>失语群岛 · 概念探索</title>
+  <link rel="icon" href="/compass.svg" type="image/svg+xml">
+  <link rel="preload" as="image" href="/art/general.webp">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/round.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">跳到主要内容</a>
+  <header class="masthead">
+    <div class="topbar shell">
+      <a class="brand" href="#explore" aria-label="失语群岛探索大厅">
+        <span class="brand-mark" aria-hidden="true"><img src="/compass.svg" alt=""></span><span>失语群岛</span>
+      </a>
+      <nav class="topnav" aria-label="主导航">
+        <a href="#explore" data-page="explore" aria-current="page"><i data-icon="compass"></i>探索大厅</a>
+        <a href="#atlas" data-page="atlas"><i data-icon="library"></i>概念图鉴</a>
+        <a href="#journal" data-page="journal"><i data-icon="journal"></i>航行手记</a>
+      </nav>
+      <button class="model-access" id="settings-open" type="button" aria-label="模型设置"><i data-icon="sliders"></i><span>模型设置</span></button>
+    </div>
+  </header>
+
+  <main class="shell" id="main" tabindex="-1">
+    <section id="explore-page" aria-label="探索大厅">
+      <article class="hero" id="hero" aria-labelledby="hero-title">
+        <img class="hero-art" id="hero-art" src="/art/general.webp" alt="">
+        <div class="hero-shade"></div>
+        <div class="glimmers" aria-hidden="true"><b></b><b></b><b></b><b></b><b></b></div>
+        <div class="hero-copy">
+          <div class="route-tag"><i data-icon="map"></i><span id="hero-tag">群岛航线 · 日常词语</span></div>
+          <h1 id="hero-title">雾灯港</h1>
+          <p id="hero-description">渡船穿过薄雾，停在一座遗忘了词语的海港。<br>循着线索，帮岛民把概念讲清，再为它起一个新名字。</p>
+          <div class="hero-actions">
+            <button type="button" id="start-round" class="button gold"><i data-icon="sail"></i><span>开始探索</span><i data-icon="arrow"></i></button>
+            <button type="button" id="guide-open" class="button glass"><i data-icon="book-open"></i>玩法指南</button>
+          </div>
+        </div>
+        <div class="route-controls" aria-label="切换群岛航线">
+          <span class="route-index" id="route-index">01 <span>/</span> 05</span>
+          <button type="button" id="route-prev" aria-label="上一条航线"><i data-icon="left"></i></button>
+          <button type="button" id="route-next" aria-label="下一条航线"><i data-icon="right"></i></button>
+        </div>
+      </article>
+
+      <div id="connection-issue" class="issue" role="status" hidden></div>
+      <div id="resume-panel" class="resume-panel" hidden>
+        <i data-icon="journal"></i><span id="resume-label"></span>
+        <button type="button" class="text-link" id="resume">继续上次探索 <i data-icon="arrow"></i></button>
+      </div>
+      <section class="hall-section" aria-labelledby="domain-title">
+        <div class="section-head">
+          <h2 id="domain-title"><i data-icon="map"></i>探索领域</h2>
+          <a href="#atlas" class="text-link">浏览全部词条 <i data-icon="arrow"></i></a>
+        </div>
+        <div class="domain-grid" id="domain-grid" aria-label="探索领域"></div>
+        <div class="scope-panel">
+          <span class="scope-label"><i data-icon="filter"></i><span id="scope-label">词语范围</span></span>
+          <div id="scope-choices" class="pills" aria-label="选择词语范围"></div>
+        </div>
+      </section>
+
+      <section class="hall-section teachers-section" aria-labelledby="teacher-title">
+        <div class="section-head"><h2 id="teacher-title"><i data-icon="feather"></i>随行导师</h2></div>
+        <div class="teacher-grid" id="teacher-grid" aria-label="选择随行导师"></div>
+      </section>
+      <div class="departure">
+        <div><span class="departure-label"><i data-icon="route"></i>本次航行</span><span id="departure-selection"></span></div>
+        <button type="button" class="button pine" id="start-bottom">启程 <i data-icon="arrow"></i></button>
+      </div>
+    </section>
+
+    <section id="atlas-page" class="inner-page" aria-labelledby="atlas-title" hidden>
+      <div class="page-heading"><div><i data-icon="library"></i><h1 id="atlas-title">概念图鉴</h1></div><p>翻开词条，前往它所在的场景，和岛民练习解释与命名。</p></div>
+      <div class="atlas-tools">
+        <label class="search-box"><i data-icon="search"></i><input id="atlas-query" type="search" placeholder="搜索词语或场景" aria-label="搜索词语或场景"></label>
+        <label>领域<select id="atlas-domain"></select></label>
+        <label>范围<select id="atlas-scope"></select></label>
+      </div>
+      <div id="atlas-count" class="list-count" aria-live="polite"></div>
+      <div id="atlas-results" class="concept-grid"></div>
+      <div id="atlas-more" class="more-wrap"></div>
+    </section>
+
+    <section id="journal-page" class="inner-page" aria-labelledby="journal-title" hidden>
+      <div class="page-heading"><div><i data-icon="journal"></i><h1 id="journal-title">航行手记</h1></div><p>在这台设备上重读你亲手起的名字、给出的解释和回望。</p></div>
+      <div id="journal-content"></div>
+    </section>
+  </main>
+  <footer class="shell site-footer"><span><i data-icon="compass"></i>失语群岛</span><button type="button" id="footer-guide">玩法指南 <i data-icon="up-right"></i></button></footer>
+  <dialog id="sheet" class="sheet" aria-labelledby="sheet-title">
+    <div class="sheet-header"><h2 id="sheet-title"></h2><button type="button" class="icon-button" id="sheet-close" aria-label="关闭"><i data-icon="x"></i></button></div>
+    <div id="sheet-body" class="sheet-body"></div>
+  </dialog>
+  <div id="toast" role="status" aria-live="polite" hidden></div>
+  <noscript>请启用 JavaScript 以选择航线并和导师对话。</noscript>
+  <script src="/main.js" type="module"></script>
+</body>
+</html>
