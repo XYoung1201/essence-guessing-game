@@ -33,6 +33,8 @@ class PromptTests(unittest.TestCase):
         self.assertIn("居民复述", prompt)
         self.assertIn("命名六刀", prompt)
         self.assertIn("随身口令", prompt)
+        self.assertIn("网页版说话方式", prompt)
+        self.assertLess(prompt.index("运行手册"), prompt.index("网页版说话方式"))
 
     def test_named_quick_game_adds_its_section(self):
         prompt = host.system_prompt({"category": "general", "scope": "全部", "teacher": "guide",
