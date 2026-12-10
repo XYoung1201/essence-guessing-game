@@ -314,6 +314,8 @@ class HostStore:
 
     def create(self, data, key):
         key = self._key(key)
+        if not _read("SKILL.md") or not _read("references/game-protocol.md"):
+            raise HostError("服务器缺少主持规则文件（SKILL.md 与 references/），暂时无法由 AI 主持。", 503)
         if set(data) - {"category", "scope", "teacher", "mode", "conceptId", "model"}:
             raise HostError("开局请求中含有无法识别的字段。", 400)
         category = self._text(data, "category", "general")
