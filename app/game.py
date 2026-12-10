@@ -13,9 +13,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 if __package__:
-    from . import protocol_play, providers
+    from . import framework, protocol_play, providers
     from .scenery import illustration
 else:
+    import framework
     import protocol_play
     import providers
     from scenery import illustration
@@ -201,14 +202,74 @@ class Round:
     used_fallback: bool = False
     calibration: dict = field(default_factory=dict)
     checked: bool = False
+    bounced: set = field(default_factory=set)
     last_active: float = field(default_factory=time.monotonic)
     lock: threading.RLock = field(default_factory=threading.RLock, repr=False)
 
-    def say(self, role, text):
-        self.turns.append({"role": role, "text": text})
+    def say(self, role, text, **extra):
+        self.turns.append({"role": role, "text": text, **{k: v for k, v in extra.items() if v}})
 
-    def prompt(self, text):
-        self.say("teacher", text)
+    def prompt(self, text, tag=None, speaker=None):
+        if speaker is None and self.stage == "explain" and self.in_character:
+            speaker = "resident"
+        self.say("teacher", text, tag=tag, speaker=speaker if speaker == "resident" else None)
+
+    @staticmethod
+    def tag(tone, text):
+        return {"tone": tone, "text": text}
+
+    def fault_tag(self, fault):
+        return self.tag("gap", "待补 · " + (framework.ISSUES.get(fault.get("issue"), "") or fault["label"]))
+
+    @staticmethod
+    def fault_message(fault):
+        word = fault.get("word", "")
+        tip = fault["tip"].format(word=word)
+        if fault["id"] == "vague":
+            return f"「{word}」听着像在解释，可我看不见里面怎样运转。{tip}"
+        if fault["id"] == "lost":
+            return f"「{word}」正是岛上失去的说法。{tip}"
+        if fault["id"] == "limit":
+            return tip
+        return f"还差一处：{fault['label']}。{tip}"
+
+    def current_part(self):
+        if self.waiting_for_seal:
+            return "seal"
+        if self.stage == "explain":
+            return SUBSTEPS[len(self.answers)] if len(self.answers) < len(SUBSTEPS) else "seal"
+        if self.stage == "name":
+            return "rationale" if self.name else "name"
+        if self.stage == "reflect":
+            return "insight" if self.reflections else "transfer"
+        return ""
+
+    def current_checks(self):
+        part = self.current_part()
+        if part in ("mechanism", "example", "boundary", "name", "rationale"):
+            return framework.checks_for(part, lost=labels(self.row), objects=self.row["objects"])
+        if part in ("transfer", "insight"):
+            return framework.checks_for("reflect")
+        return []
+
+    def track(self):
+        values = {**self.answers, "seal": self.seal, "name": self.name, "rationale": self.rationale,
+                  "transfer": self.reflections[0] if self.reflections else "",
+                  "insight": self.reflections[1] if len(self.reflections) > 1 else ""}
+        current = self.current_part() if self.stage != "done" else ""
+        rows = []
+        for key, act, label, goal in framework.MAIN_TRACK:
+            text = values.get(key, "")
+            state = "done" if text else "current" if key == current else "optional" if key == "seal" else "todo"
+            rows.append({"id": key, "act": act, "label": label, "goal": goal, "text": text, "state": state})
+        return rows
+
+    def rubric(self):
+        checks = self.current_checks()
+        if not checks:
+            return None
+        goal = next((g for k, _, _, g in framework.MAIN_TRACK if k == self.current_part()), "")
+        return {"goal": goal, "checks": framework.public_checks(checks)}
 
     def change_stage(self, stage):
         self.stage = stage
@@ -269,6 +330,8 @@ class Round:
             "concept": {k: self.row[k] for k in PUBLIC_CONCEPT} if revealed else None,
             "card": self.card, "notice": self.notice,
             "calibrationSlot": calibration_slot, "calibration": self.calibration.copy(),
+            "track": self.track(), "rubric": self.rubric(),
+            "frame": framework.ACT_FRAMES.get(self.stage),
         }
 
     def start(self, known):
@@ -303,6 +366,8 @@ class Round:
                 lead = "再把你的猜想和这条细节对一对。"
                 if not mentions_label(lead, self.row):
                     line = lead + "\n" + line
+            self.prompt(line, tag=self.tag("note", f"线索 {self.clues_given} / {len(self.clues)}"))
+            return
         else:
             line = "这几条线索都已翻开。你想再猜一次，还是揭晓？"
             if mentions_label(line, self.row):
@@ -321,7 +386,7 @@ class Round:
         objects = "、".join(row["objects"][:3])
         level = "也可先报「把握 1」到「把握 5」。"
         if self.brief:
-            self.prompt(f"{intro}「{row['term']}」。{replay} {self.relation_question()}")
+            self.prompt(f"{intro}「{row['term']}」。{replay} {self.relation_question()}", speaker="host")
             return
         if self.in_character:
             if self.family_index is None:
@@ -334,7 +399,8 @@ class Round:
         else:
             setting = f"请围绕这件具体的事展开解释：{row['example']}"
         lead = f"{intro}「{row['term']}」。{replay}"
-        self.prompt(f"{lead}\n{setting}\n{level}{protocol_play.DISCOVERY}\n{self.relation_question()}")
+        self.prompt(f"{lead}\n{setting}\n{level}{protocol_play.DISCOVERY}\n{self.relation_question()}",
+                    tag=self.tag("note", "第二幕 · 先拆解"), speaker="host")
 
     def relation_question(self):
         if self.difficulty > 0:
@@ -354,6 +420,7 @@ class Round:
             objective += " 用主持人的声音直接问，不扮演居民。"
         if self.brief:
             objective += " 只给一句简短反馈。"
+        objective += " " + framework.review_brief(self.current_checks())
         context = {"stage": self.stage, "teacher": self.teacher, "concept": self.row,
                    "history": list(self.turns)[:-1], "answer": text,
                    "learner_work": self.answers.copy(),
@@ -380,7 +447,8 @@ class Round:
             else:
                 part = SUBSTEPS[len(self.answers)] if self.stage == "explain" else self.stage
                 hints = HINTS[part]
-                self.prompt(hints[min(self.hint_count, len(hints) - 1)])
+                level = min(self.hint_count, len(hints) - 1)
+                self.prompt(hints[level], tag=self.tag("hint", f"锦囊 {level + 1} / {len(hints)}"))
                 self.hint_count += 1
         elif action == "selfcheck":
             self.checked = True
@@ -391,6 +459,7 @@ class Round:
                 self.prompt("把刚才那个名字暂且搁下。你现在想留下哪几个字？")
             else:
                 self.answers.clear()
+                self.bounced.clear()
                 self.seal = ""
                 self.needs_selfcheck = False
                 self.checked = False
@@ -421,28 +490,43 @@ class Round:
         if not substantive(text) or any(answer == answer_key(v) for v in self.answers.values()):
             self.prompt(HINTS[part][0])
             return
+        fault = framework.first_block(text, self.current_checks())
+        if fault and part not in self.bounced and self.provider == "local":
+            # The online reviewer applies the same checks itself. Locally, one precise
+            # bounce per sub-step keeps the bar real without trapping the player.
+            self.bounced.add(part)
+            self.prompt(self.fault_message(fault), tag=self.fault_tag(fault))
+            return
         result = self.coached(text, EXPLANATION_OBJECTIVES[part], HINTS[part][0])
         if result and result["verdict"] != "advance":
-            self.prompt(result["reply"])
+            self.prompt(result["reply"], tag=self.result_tag(result))
             return
         if not result:
             self.needs_selfcheck = True
         self.answers[part] = text
         self.hint_count = 0
+        label = next(l for k, _, l, _ in framework.MAIN_TRACK if k == part)
+        passed = self.tag("pass", ("已收下 · " if result else "已记下 · ") + label)
         if part != "boundary":
             next_prompt = VARIATION_QUESTION if part == "mechanism" else BOUNDARY_QUESTION
             if self.difficulty > 0:
                 next_prompt += "请说清哪项条件必须保持不变。"
             elif self.difficulty < 0:
                 next_prompt = HINTS["example" if part == "mechanism" else "boundary"][0]
-            self.prompt(self.followup(result, next_prompt))
+            self.prompt(self.followup(result, next_prompt), tag=passed)
         elif self.needs_selfcheck:
             check = (f"你留下的判断依据是「{self.answers['mechanism']}」。\n"
                      f"词卡上的正例写着「{self.row['example']}」\n再看边界「{self.row['boundary']}」\n"
                      "只凭你的依据，能说清这两例为什么该分开，或差别有多大吗？核对后可以命名，也可以修改解释。")
-            self.prompt(self.followup(result, check))
+            self.prompt(self.followup(result, check), tag=self.tag("pass", "三步齐了 · 请对照自查"))
         else:
             self.enter_naming(result)
+
+    def result_tag(self, result):
+        issue = framework.ISSUES.get(result.get("issue", ""), "")
+        if result["verdict"] == "neutral":
+            return self.tag("note", "导师答疑")
+        return self.tag("gap", "待补 · " + (issue or "再推敲一处"))
 
     @staticmethod
     def followup(result, next_prompt):
@@ -464,7 +548,7 @@ class Round:
                           f"下次遇见像「{self.row['scene']}」的场面，我会先按你的依据判断，再动一处条件复查。")
         question = (self.retelling + "\n你先把对象连成了一条判断依据，再用一个仍成立的例子和一个近邻检验了它。"
                     "现在把你想留下的区别压进一个短名字，你想叫什么？")
-        self.prompt(self.followup(result, question))
+        self.prompt(self.followup(result, question), tag=self.tag("pass", "居民复述 · 进入命名"))
 
     def naming(self, text):
         if not self.name:
@@ -475,7 +559,8 @@ class Round:
                 self.prompt("留一个你自己造的短名，避开原词。你打算用哪几个字承接刚才的解释？")
                 return
             self.name = candidate
-            self.prompt(f"我把「{self.name}」念了一遍。你用了哪个字交代它属于哪一类，又用哪个字留下关键区别？")
+            self.prompt(f"我把「{self.name}」念了一遍。你用了哪个字交代它属于哪一类，又用哪个字留下关键区别？",
+                        tag=self.tag("pass", "已登记新名"))
             return
         if not substantive(text) or normalized(text) == normalized(self.name):
             self.prompt(f"从「{self.name}」里挑一个字，说说少了它容易把什么东西也算进来。")
@@ -484,13 +569,13 @@ class Round:
         result = self.coached(text, f"检查玩家已造的名字「{self.name}」和理由有没有收住刚才检验过的区别。只审名，保留玩家的命名权。",
                               "你留下的哪个字，能帮我分清刚才那对例子？")
         if result and result["verdict"] != "advance":
-            self.prompt(result["reply"])
+            self.prompt(result["reply"], tag=self.result_tag(result))
             return
         self.rationale = text
         self.change_stage("reflect")
         if "before" in self.calibration:
             question += f" 开讲前你的把握是 {self.calibration['before']}，现在也可报「把握 1」到「把握 5」。"
-        self.prompt(self.followup(result, question))
+        self.prompt(self.followup(result, question), tag=self.tag("pass", "命名完成 · 进入回望"))
 
     def reflect(self, text):
         if not substantive(text):
@@ -502,11 +587,12 @@ class Round:
             objective = "检验迁移。玩家在新情形里作了什么判断或预测，用到先前哪条关系？若只重述定义，问在这件事里会看到什么。"
         result = self.coached(text, objective, HINTS["reflect"][1 if self.reflections else 0])
         if result and result["verdict"] != "advance":
-            self.prompt(result["reply"])
+            self.prompt(result["reply"], tag=self.result_tag(result))
             return
         self.reflections.append(text)
         if len(self.reflections) == 1:
-            self.prompt(self.followup(result, "在这个新情形里，哪条容易忽略的线索会让你改口或给规则加个限定？"))
+            self.prompt(self.followup(result, "在这个新情形里，哪条容易忽略的线索会让你改口或给规则加个限定？"),
+                        tag=self.tag("pass", "已收下 · 迁移"))
         else:
             self.finish(result)
 
@@ -562,6 +648,7 @@ class Round:
                 self.calibration.clear()
                 self.name = self.rationale = self.retelling = ""
                 self.checked = self.needs_selfcheck = False
+                self.bounced.clear()
                 self.seal = ""
                 self.waiting_for_seal = False
                 self.enter_explanation("换一座岛，重新讲")
@@ -648,7 +735,7 @@ class Round:
                 if result and result["verdict"] == "advance":
                     self.enter_explanation("你说的是同一个概念，它在词卡上记作")
                 elif result:
-                    self.prompt(result["reply"])
+                    self.prompt(result["reply"], tag=self.tag("note", "还没猜中"))
                 else:
                     self.next_clue(guessed=True)
         elif self.stage == "explain":

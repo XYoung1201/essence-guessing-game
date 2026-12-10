@@ -729,4 +729,252 @@
 .host-chips .pill {
   border-color: var(--line);
   background: var(--surface);
+/* Training track: what the player has already laid down, and what comes next. */
+.round-track-slot:empty {
+  display: none;
+}
+.round-track {
+  margin-top: 12px;
+  padding: 12px 14px 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.round-track-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  cursor: pointer;
+  list-style: none;
+  font: 700 15px var(--serif);
+  color: var(--ink);
+}
+.round-track-heading::-webkit-details-marker {
+  display: none;
+}
+.round-track-heading > span:first-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.round-track-count {
+  font: 650 12px var(--sans);
+  color: var(--pine);
+  background: var(--pale);
+  border-radius: 999px;
+  padding: 2px 9px;
+}
+.round-track-meter {
+  height: 5px;
+  margin: 9px 0 8px;
+  border-radius: 999px;
+  background: #ecebe1;
+  overflow: hidden;
+}
+.round-track-meter i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #6f9c80, var(--pine));
+  transition: width 0.4s ease;
+}
+.round-frame {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 8px;
+  margin: 0 0 8px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+.round-frame dt {
+  font-weight: 700;
+  color: #7a6a3d;
+}
+.round-frame dd {
+  margin: 0;
+}
+.round-track-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 300px;
+  overflow-y: auto;
+}
+.round-track-act {
+  margin: 8px 0 3px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: #8a8f7c;
+}
+.round-track-step {
+  display: grid;
+  grid-template-columns: 22px 1fr;
+  gap: 8px;
+  padding: 5px 0;
+  position: relative;
+}
+.round-track-step + .round-track-step::before {
+  content: '';
+  position: absolute;
+  left: 10px;
+  top: -6px;
+  height: 10px;
+  border-left: 1.5px solid #dcdccf;
+}
+.round-track-mark {
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 1.5px solid #cfd2c2;
+  font-size: 11px;
+  font-weight: 700;
+  color: #8a8f7c;
+  background: var(--surface);
+}
+.round-track-mark svg {
+  width: 13px;
+  height: 13px;
+}
+.round-track-step[data-state='done'] .round-track-mark {
+  background: var(--pine);
+  border-color: var(--pine);
+  color: #fff;
+}
+.round-track-step[data-state='current'] .round-track-mark {
+  border-color: #c79a3e;
+  color: #8a6420;
+  background: #fbf1da;
+  box-shadow: 0 0 0 3px #f3e2b9;
+}
+.round-track-body strong {
+  display: block;
+  font-size: 13px;
+  color: var(--ink);
+}
+.round-track-body small {
+  margin-left: 6px;
+  font-size: 10px;
+  font-weight: 600;
+  color: #8a8f7c;
+}
+.round-track-step[data-state='todo'] .round-track-body strong,
+.round-track-step[data-state='optional'] .round-track-body strong {
+  color: #8a8f7c;
+}
+.round-track-text,
+.round-track-goal {
+  margin: 1px 0 0;
+  font-size: 12px;
+  line-height: 1.55;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.round-track-text {
+  color: #3c5446;
+}
+.round-track-goal {
+  color: #8a8f7c;
+}
+.round-track-step[data-state='current'] .round-track-goal {
+  color: #7a5a1c;
+}
+.round-track-more {
+  padding: 4px 0 0 30px;
+  font-size: 12px;
+  color: #8a8f7c;
+}
+
+/* Feedback tags and the resident's own voice in the transcript. */
+.round-message-speaker {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.round-own-message .round-message-speaker {
+  justify-content: flex-end;
+}
+.round-message-speaker small {
+  font-size: 10px;
+  font-weight: 600;
+  color: #9a7a3a;
+  border: 1px solid #e6d3a6;
+  border-radius: 4px;
+  padding: 0 4px;
+}
+.round-tag {
+  font-size: 10.5px;
+  font-weight: 650;
+  border-radius: 999px;
+  padding: 1px 8px;
+  line-height: 1.6;
+}
+.round-tag[data-tone='pass'] {
+  color: #1f5a3f;
+  background: #dcebdc;
+}
+.round-tag[data-tone='gap'] {
+  color: #8a4a12;
+  background: #f8e6cf;
+}
+.round-tag[data-tone='hint'] {
+  color: #5a4a8a;
+  background: #e8e4f4;
+}
+.round-tag[data-tone='note'] {
+  color: #4f6158;
+  background: #ecefe8;
+}
+.round-resident-message .round-bubble {
+  background: #f8f0dd;
+  border-left: 3px solid #d9b56a;
+  color: #43361c;
+}
+
+/* Live precision checks under the answer box. */
+.round-checks {
+  margin-top: 7px;
+}
+.round-checks-goal {
+  margin: 0 0 5px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.round-checks-goal b {
+  margin-right: 6px;
+  color: #7a5a1c;
+}
+.round-check-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.round-check {
+  font-size: 11.5px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid #dedfd4;
+  color: #7c8478;
+  background: #fbfaf5;
+  transition: background 0.2s, color 0.2s;
+}
+.round-check[data-state='met'] {
+  color: #1f5a3f;
+  background: #e2eedf;
+  border-color: #c6dcc4;
+}
+.round-check[data-state='warn'] {
+  color: #8a4a12;
+  background: #fbead3;
+  border-color: #efcf9f;
 }
