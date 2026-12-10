@@ -573,9 +573,9 @@ function createScene(session, uid, expanded) {
   side.setAttribute('aria-label', '岛上场景');
   const art = el('figure', 'round-figure');
   art.dataset.revealed = String(Boolean(revealed));
-  const fallback = '/art/' + category + '.webp';
+  const fallback = 'art/' + category + '.webp';
   const backdrop = picture(visual.backdrop || fallback, 'round-backdrop', '', fallback);
-  if (revealed && visual.backdrop?.startsWith('/art/concepts/')) {
+  if (revealed && visual.backdrop?.startsWith('art/concepts/')) {
     backdrop.classList.add('round-concept-art');
     backdrop.style.objectPosition = '50% 48%';
   } else {
@@ -599,7 +599,7 @@ function createScene(session, uid, expanded) {
   const resident = el('div', 'round-resident');
   const residentName = typeof visual.residentName === 'string' ? visual.residentName : '当地居民';
   resident.append(
-    picture(visual.resident, 'round-resident-image', '', '/art/' + teacher + '.webp'),
+    picture(visual.resident, 'round-resident-image', '', 'art/' + teacher + '.webp'),
     el('span', 'round-resident-title', '此地居民'),
     el('strong', 'round-resident-name', residentName),
   );
@@ -651,7 +651,7 @@ function transcript(session, teacher, teacherId, uid) {
     el('span', 'round-teacher-title', teacher.title),
   );
   identity.append(
-    picture('/art/' + teacherId + '.webp', 'round-teacher-image', '', '/art/guide.webp'),
+    picture('art/' + teacherId + '.webp', 'round-teacher-image', '', 'art/guide.webp'),
     names,
   );
   const provider =
@@ -961,7 +961,7 @@ export function openRound(initial, options = {}) {
     const originalStage = session.stage;
     const originalStep = session.mode?.step;
     const draft = currentInput?.field.value || '';
-    const path = '/api/sessions/' + encodeURIComponent(session.id);
+    const path = 'api/sessions/' + encodeURIComponent(session.id);
     const payload = { ...turn };
     if (session.revision !== undefined) payload.revision = session.revision;
     error.hidden = true;
