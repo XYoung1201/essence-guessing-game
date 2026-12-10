@@ -332,10 +332,14 @@ function modeBook() {
     const history = modeHistory();
     draw.disabled = modes.filter((item) => item.group === mode.group).every((item) => history.includes(item.id));
     draw.title = draw.disabled ? '这一组的玩法都已开始过' : '从本机尚未开始的玩法中抽取';
-    description.replaceChildren(make('h3', '', mode.title), make('p', '', mode.focus),
-      make('span', 'meta', mode.group === '主线练法'
+    const frame = make('dl', 'mode-frame');
+    for (const [term, value] of [['练什么', mode.muscle], ['好玩在哪', mode.hook], ['要留下', mode.evidence]]) {
+      if (value) frame.append(make('dt', '', term), make('dd', '', value));
+    }
+    description.replaceChildren(make('h3', '', mode.title), make('p', '', mode.focus), frame,
+      make('span', 'meta', (mode.group === '主线练法'
         ? [selected().name, choice.scope, selectedTeacher().name].join(' · ')
-        : '玩法自带情境 · ' + selectedTeacher().name));
+        : '玩法自带情境 · ' + selectedTeacher().name) + (mode.steps ? ' · 共 ' + mode.steps + ' 步' : '')));
   }
   function activate(group) {
     [...tabs.children].forEach((tab) => tab.setAttribute('aria-pressed', String(tab.dataset.group === group)));

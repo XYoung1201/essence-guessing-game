@@ -607,6 +607,8 @@ function createScene(session, uid, expanded) {
   if (!session.mode || visual.residentName) art.append(resident);
   side.append(art);
   if (session.mode) side.append(el('p', 'round-setting', scene));
+  const trackSlot = el('div', 'round-track-slot');
+  side.append(trackSlot);
   let model = null;
   if (revealed) {
     model = modelPanel(session.concept, seed, uid, expanded);
@@ -614,7 +616,77 @@ function createScene(session, uid, expanded) {
     const experiment = experimentFor(session.concept.id);
     if (experiment) side.append(experiment);
   }
-  return { element: side, model };
+  return { element: side, model, trackSlot };
+}
+
+// The training track shows what the player has already put on the table and
+// what the current step asks for, so progress is visible inside each act.
+function trainingTrack(session) {
+  const rows = Array.isArray(session.track) ? session.track : [];
+  if (!rows.length) return null;
+  const done = rows.filter((row) => row.state === 'done').length;
+  const required = rows.filter((row) => row.state !== 'optional' || row.text).length;
+  const box = el('details', 'round-track');
+  box.open = true;
+  const summary = el('summary', 'round-track-heading');
+  const title = el('span');
+  title.append(icon('route'), '训练轨迹');
+  const count = el('span', 'round-track-count', done + ' / ' + required);
+  summary.append(title, count);
+  const meter = el('div', 'round-track-meter');
+  meter.setAttribute('role', 'progressbar');
+  meter.setAttribute('aria-label', '已完成的训练步骤');
+  meter.setAttribute('aria-valuemin', '0');
+  meter.setAttribute('aria-valuemax', String(required));
+  meter.setAttribute('aria-valuenow', String(done));
+  const fill = el('i');
+  fill.style.width = Math.round((100 * done) / Math.max(required, 1)) + '%';
+  meter.append(fill);
+  box.append(summary, meter);
+  const frame = session.frame;
+  if (frame && typeof frame.muscle === 'string') {
+    const brief = el('dl', 'round-frame');
+    for (const [label, value] of [['练', frame.muscle], ['留下', frame.evidence]]) {
+      if (typeof value === 'string' && value) brief.append(el('dt', '', label), el('dd', '', value));
+    }
+    box.append(brief);
+  }
+  const list = el('ol', 'round-track-list');
+  const current = rows.findIndex((row) => row.state === 'current');
+  const tail = current < 0 ? rows.length : current + 3;
+  let act = '';
+  let hidden = 0;
+  rows.forEach((row, i) => {
+    if (rows.length > 8 && i >= tail && row.state !== 'done') {
+      hidden++;
+      return;
+    }
+    if (row.act && row.act !== act) {
+      act = row.act;
+      list.append(el('li', 'round-track-act', act));
+    }
+    const item = el('li', 'round-track-step');
+    item.dataset.state = row.state;
+    if (row.state === 'current') item.setAttribute('aria-current', 'step');
+    const mark = el('span', 'round-track-mark');
+    if (row.state === 'done') mark.append(icon('check'));
+    else mark.textContent = row.state === 'optional' ? '·' : String(i + 1);
+    const body = el('div', 'round-track-body');
+    const label = el('strong', '', row.label);
+    if (row.state === 'optional') label.append(el('small', '', '可选'));
+    body.append(label);
+    const detail = row.text || (row.state !== 'done' ? row.goal : '');
+    if (detail) body.append(el('p', row.text ? 'round-track-text' : 'round-track-goal', detail));
+    item.append(mark, body);
+    list.append(item);
+  });
+  if (hidden) list.append(el('li', 'round-track-more', '后面还有 ' + hidden + ' 步'));
+  box.append(list);
+  requestAnimationFrame(() => {
+    const active = list.querySelector('[aria-current=step]');
+    if (active) list.scrollTop = Math.max(0, active.offsetTop - list.offsetTop - 60);
+  });
+  return box;
 }
 
 function stepper(stage) {
@@ -667,11 +739,20 @@ function transcript(session, teacher, teacherId, uid) {
   lines.id = uid + '-transcript';
   for (const turn of session.turns || []) {
     const own = turn.role === 'user';
-    const row = el('div', 'round-message' + (own ? ' round-own-message' : ''));
-    row.append(
-      el('span', 'round-message-speaker', speakerFor(turn, session, teacher)),
-      el('p', 'round-bubble', turn.text),
+    const resident = !own && turn.speaker === 'resident';
+    const row = el(
+      'div',
+      'round-message' + (own ? ' round-own-message' : resident ? ' round-resident-message' : ''),
     );
+    const speaker = el('span', 'round-message-speaker', speakerFor(turn, session, teacher));
+    if (resident) speaker.append(el('small', '', '岛民'));
+    const tone = turn.tag && ['pass', 'gap', 'hint', 'note'].includes(turn.tag.tone) ? turn.tag.tone : '';
+    if (tone && typeof turn.tag.text === 'string') {
+      const chip = el('span', 'round-tag', turn.tag.text);
+      chip.dataset.tone = tone;
+      speaker.append(chip);
+    }
+    row.append(speaker, el('p', 'round-bubble', turn.text));
     lines.append(row);
   }
   wrap.append(heading, lines);
@@ -756,8 +837,12 @@ function composer(session, act, uid, draft, submit) {
   send.type = 'submit';
   send.append(el('span', '', '发送'), icon('arrow'));
   send.disabled = !field.value.trim();
+  const checks = precisionChecks(session.rubric, uid);
+  if (checks) field.setAttribute('aria-describedby', checks.element.id);
+  checks?.update(field.value);
   field.addEventListener('input', () => {
     send.disabled = !field.value.trim();
+    checks?.update(field.value);
   });
   field.addEventListener('keydown', (event) => {
     if (event.isComposing || event.keyCode === 229 || event.key !== 'Enter') return;
@@ -772,9 +857,65 @@ function composer(session, act, uid, draft, submit) {
     if (text) submit({ text });
   });
   tools.append(actions, send);
-  form.append(label, field, tools);
+  form.append(label, field);
+  if (checks) form.append(checks.element);
+  form.append(tools);
   if (secondary.childElementCount) form.append(more);
   return { element: form, field, send };
+}
+
+// Mirrors framework.assess on the server: the page shows the same checks live
+// while the player writes, before anything is sent.
+const mathSigns = /[=≠<>≤≥±∝∈∉⊂⊆∥⊥·×÷√∑∫→]/;
+function folded(text) {
+  return String(text).normalize('NFKC').toLowerCase();
+}
+function meaningfulLength(text) {
+  return [...text].filter((c) => /[\p{L}\p{N}\p{M}\p{S}]/u.test(c)).length;
+}
+function precisionChecks(rubric, uid) {
+  const list = Array.isArray(rubric?.checks) ? rubric.checks : [];
+  if (!list.length) return null;
+  const box = el('div', 'round-checks');
+  box.id = uid + '-checks';
+  if (typeof rubric.goal === 'string' && rubric.goal) {
+    const goal = el('p', 'round-checks-goal');
+    goal.append(el('b', '', '这一步'), rubric.goal);
+    box.append(goal);
+  }
+  const chips = el('ul', 'round-check-list');
+  chips.setAttribute('aria-label', '回答精确度自查');
+  const items = list.map((check) => {
+    const chip = el('li', 'round-check');
+    chip.title = typeof check.tip === 'string' ? check.tip.replace('「{word}」', '这个词') : '';
+    chips.append(chip);
+    return { check, chip };
+  });
+  box.append(chips);
+  function update(value) {
+    const text = folded(value || '');
+    const empty = !text.trim();
+    const length = meaningfulLength(value || '');
+    for (const { check, chip } of items) {
+      const words = Array.isArray(check.any) ? check.any : [];
+      const hit = words.find((word) => word && text.includes(folded(word))) || '';
+      let state = 'idle',
+        label = check.label;
+      if (check.kind === 'limit') {
+        state = empty ? 'idle' : length <= check.limit ? 'met' : 'warn';
+        label = length + ' / ' + check.limit + ' 字';
+      } else if (check.kind === 'need') {
+        const met = hit || (check.math && mathSigns.test(value || ''));
+        state = met ? 'met' : 'idle';
+      } else if (hit) {
+        state = 'warn';
+        label = check.label.replace(/^不用|^避开/, '') + '「' + hit + '」';
+      } else state = empty ? 'idle' : 'met';
+      chip.dataset.state = state;
+      chip.textContent = (state === 'met' ? '✓ ' : state === 'warn' ? '! ' : '○ ') + label;
+    }
+  }
+  return { element: box, update };
 }
 
 async function exchange(path, init) {
@@ -840,6 +981,7 @@ export function openRound(initial, options = {}) {
   let session = initial,
     currentInput = null,
     currentModel = null,
+    trackSlot = el('div'),
     sceneKey = '';
   let busy = false,
     closed = false,
@@ -913,9 +1055,13 @@ export function openRound(initial, options = {}) {
       currentModel?.stop();
       const scene = createScene(session, uid, expanded);
       currentModel = scene.model;
+      trackSlot = scene.trackSlot;
       sceneSlot.replaceChildren(scene.element);
       sceneKey = nextKey;
     }
+    const track = trainingTrack(session);
+    if (track && trackSlot.firstChild?.open === false) track.open = false;
+    trackSlot.replaceChildren(...(track ? [track] : []));
     error.hidden = true;
     error.textContent = '';
     const { element: dialogue, lines } = transcript(session, teachers[teacherId], teacherId, uid);

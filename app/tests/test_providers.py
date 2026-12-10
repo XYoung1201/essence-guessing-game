@@ -216,6 +216,24 @@ class ProviderTests(unittest.TestCase):
         result = providers.coach("openai", dict(CONTEXT, stage="name", answer="我给它起名叫折合印。"))
         self.assertEqual(result, accepted)
 
+    def test_wording_rules_are_enforced_and_the_fault_name_is_kept(self):
+        os.environ["OPENAI_API_KEY"] = "vendor-credential"
+        praised = {"reply": "太棒了！这个说法很完整。", "verdict": "advance", "issue": "none"}
+        crowded = {"reply": "面积一样就够吗？那折线挪开呢？", "verdict": "retry", "issue": "too_wide"}
+        precise = {"reply": "你说「面积相同」，两块等面积的纸一定能对齐吗？", "verdict": "retry", "issue": "too_wide"}
+        self.responses = [Response(chat_response(json.dumps(praised))),
+                          Response(chat_response(json.dumps(precise)))]
+        self.assertEqual(providers.coach("openai", CONTEXT), precise)
+        self.responses = [Response(chat_response(json.dumps(crowded))),
+                          Response(chat_response(json.dumps(crowded)))]
+        with self.assertRaises(providers.ProviderError):
+            providers.coach("openai", CONTEXT)
+        system = json.loads(self.requests[-1].data)["messages"][0]["content"]
+        self.assertIn("话术规范", system)
+        self.assertIn("评审标准", system)
+        schema = json.loads(self.requests[-1].data)["response_format"]["json_schema"]["schema"]
+        self.assertIn("issue", schema["required"])
+
     def test_model_setting_cannot_change_gemini_origin(self):
         os.environ.update({"GEMINI_API_KEY": "vendor-credential", "GEMINI_MODEL": "https://other.invalid/x"})
         with self.assertRaises(providers.ProviderError):

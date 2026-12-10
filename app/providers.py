@@ -12,6 +12,11 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass
 
+if __package__:
+    from . import framework
+else:
+    import framework
+
 
 class ProviderError(Exception):
     """The engine can complete this turn with its local tutor."""
@@ -83,13 +88,16 @@ _SYSTEM = """你主持中文的“猜词、解释、命名、回望”概念游�
 把玩家自己的话与正例、边界例相对照，留意因果方向、前提、对象和结果。只算玩家真正说过的内容，允许口语、短答与合理的替代解释。不要凭出现关键词、字数、与范本措辞相似或老师曾提示过就给通过。概念充分时承认他已经讲清的那一点。若是求提示或问规则，给一点帮助，verdict 用 neutral。
 检验本质时，把“换掉仍成立的细节”和“改变后需要改判的关系”放在同一组例子里。若原规则失手，让玩家先修一处再试。接受按用途划界、家族相似、感觉的指认和有理由的保留判断；给严格条件前先确认它在这个义项下适用。
 advance 时用一句陈述复述玩家已经说清的具体区别，下一问由游戏给出。retry 时从玩家原话里挑一个缺口，只提一个他能亲手检验的问题。卡住可给一个起点；已经会的人可以用别的模型、简短算式或更有力的反例。请直接称玩家“你”，不要虚构他的名字、发言或新词。
-只交回一个 JSON 对象，或填写指定的 coach_turn 工具。reply 是可直接给玩家看的简短中文自然话。verdict 限于 advance、retry、neutral。输出示例只说明结构：{"reply":"如果只改动这一个条件，你预计会发生什么？","verdict":"retry"}。"""
-_REPAIR = """重新写这一回合。上次结果没有通过格式或本幕规则检查。只给含非空 reply 和合法 verdict 的 JSON 或指定工具输入。猜词幕要避开私卡全部名称；命名幕不要举任何新名。"""
+只交回一个 JSON 对象，或填写指定的 coach_turn 工具。reply 是可直接给玩家看的简短中文自然话。verdict 限于 advance、retry、neutral。issue 是本回合点名的毛病代号。输出示例只说明结构：{"reply":"你说「面积一样」，如果只改动这一个条件，你预计会发生什么？","verdict":"retry","issue":"too_wide"}。"""
+_SYSTEM = "\n".join((_SYSTEM, framework.STANDARD, framework.SPEECH_RULES))
+_REPAIR = """重新写这一回合。上次结果没有通过格式、本幕规则或话术规范检查。只给含非空 reply、合法 verdict 和 issue 的 JSON 或指定工具输入。猜词幕要避开私卡全部名称；命名幕不要举任何新名。reply 控制在一百二十字内，不空夸，不夹英文，retry 时整段只留一个问号。"""
 _VERDICTS = ["advance", "retry", "neutral"]
+_ISSUES = list(framework.ISSUES)
 _SCHEMA = {
     "type": "object",
-    "properties": {"reply": {"type": "string"}, "verdict": {"type": "string", "enum": _VERDICTS}},
-    "required": ["reply", "verdict"],
+    "properties": {"reply": {"type": "string"}, "verdict": {"type": "string", "enum": _VERDICTS},
+                   "issue": {"type": "string", "enum": _ISSUES}},
+    "required": ["reply", "verdict", "issue"],
     "additionalProperties": False,
 }
 _CARD_FIELDS = ("term", "aliases", "scope", "category", "level", "difficulty", "clue", "definition",
@@ -144,8 +152,9 @@ def _request(service_id, service, key, model, system, player_message):
                 "responseMimeType": "application/json",
                 "responseSchema": {
                     "type": "OBJECT",
-                    "properties": {"reply": {"type": "STRING"}, "verdict": {"type": "STRING", "enum": _VERDICTS}},
-                    "required": ["reply", "verdict"],
+                    "properties": {"reply": {"type": "STRING"}, "verdict": {"type": "STRING", "enum": _VERDICTS},
+                                   "issue": {"type": "STRING", "enum": _ISSUES}},
+                    "required": ["reply", "verdict", "issue"],
                 },
             },
         }
@@ -265,7 +274,13 @@ def _parse_turn(raw, context, key):
         raise _InvalidTurn
     reply = raw["reply"].strip()
     verdict = raw.get("verdict")
-    if not reply or len(reply) > 1400 or verdict not in _VERDICTS or key in reply:
+    if not reply or verdict not in _VERDICTS or key in reply:
+        raise _InvalidTurn
+    card = context.get("concept") or {}
+    allowed = " ".join(str(v) for v in [context.get("answer") or "", *card.values(),
+                                        *(context.get("learner_work") or {}).values(),
+                                        json.dumps(context.get("exercise") or {}, ensure_ascii=False)])
+    if framework.reply_breaks_rules(reply, verdict, allowed):
         raise _InvalidTurn
     if context["stage"] == "guess" and _mentions_target(reply, context.get("concept") or {}):
         raise _InvalidTurn
@@ -278,7 +293,11 @@ def _parse_turn(raw, context, key):
         for name in _PROPOSED_NAME.findall(reply):
             if not any(_fold(name) in _fold(message) for message in authored):
                 raise _InvalidTurn
-    return {"reply": reply, "verdict": verdict}
+    turn = {"reply": reply, "verdict": verdict}
+    issue = raw.get("issue")
+    if verdict == "retry" and issue in framework.ISSUES and issue != "none":
+        turn["issue"] = issue
+    return turn
 
 
 def coach(provider, context):
