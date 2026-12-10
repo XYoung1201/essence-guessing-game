@@ -13,9 +13,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 if __package__:
-    from . import providers
+    from . import protocol_play, providers
     from .scenery import illustration
 else:
+    import protocol_play
     import providers
     from scenery import illustration
 
@@ -34,15 +35,31 @@ OPENINGS = {
     "maker": "把这句话变成脑海里的小场景。",
 }
 EXPLANATION_PROMPTS = {
-    "guide": "我只会用平常的话。你能讲讲眼前这件事，好让我下次认出来吗？",
-    "scholar": "近邻常常长得很像。我要把两件事分开，该认准什么条件？",
-    "maker": "我想照着你的话试一遍。你会让我先留意什么，接着看什么？",
+    "guide": "就拿眼前这件事讲给我听吧。",
+    "scholar": "我想带着你的说法去辨认另一件很像的事。",
+    "maker": "让我照着你的说法在这里试一遍。",
+}
+RELATION_QUESTIONS = {
+    "math": "挑出这里要一起看的量、图形或对象。它们满足什么关系时，你就能作出判断？",
+    "性质词": "找一样你能亲自观察的东西。把它和什么放在一起比较，最容易觉察你说的差别？",
+    "关系词": "把有关的人或事物放进同一件事里。他们之间得有怎样的联系，我才认得出来？",
+    "文化概念": "挑一次岛民也能遇上的事。大家按什么约定去做或理解，它才有这层意思？",
 }
 HINTS = {
-    "explain": (
-        "先替我圈出眼前的一件事。要把这件事认出来，你最不能漏掉哪一步？",
-        "把人或物放回你的说法里。谁做了什么，或哪些东西之间有怎样的关系？",
-        "试着只改一处条件。前后两种情形，还应该归到同一类吗？",
+    "mechanism": (
+        "从眼前挑出最有用的两样东西或条件。我得把它们怎样联系起来看？",
+        "想想一个容易认错的情形。要分清它们，你得看哪一处的关系或差别？",
+        "可以先接半句话试试。“当……时，我看……就能判断。”空白处由你来填。",
+    ),
+    "example": (
+        "沿用眼前的例子也行。只换一处细节，还有什么让你认得出它？",
+        "试试换个人、换个地方或换种写法。你刚才的哪条理由依然管用？",
+        "先说“我把……换成……”，再接上“我仍然这样判，因为……”。",
+    ),
+    "boundary": (
+        "留住上一个例子的大部分细节。只动哪一处，最能考验你的说法？",
+        "把改动前后并排看。你原先的理由到了哪一步就不够用了？",
+        "可以试着接一句。“原来……，现在只改了……，所以我的判断……。”",
     ),
     "name": (
         "先定落脚点。你要起名的是一件东西、一个动作，还是一种关系？",
@@ -50,10 +67,21 @@ HINTS = {
         "读一遍你手里的几个字。陌生人凭字面会把哪一种近邻也算进来？",
     ),
     "reflect": (
-        "想想你最初的猜测。后来哪处细节让你改了主意？",
-        "换掉外表、地点或人物之中的一项，你的判断会怎样变？",
+        "找一个这局没见过的例子。在那里，你会用哪条关系作判断？",
+        "想一想什么观察会让你改口。它碰到了你那条理由的哪一处？",
     ),
 }
+EXPLANATION_OBJECTIVES = {
+    "mechanism": "只评拆解。玩家有没有指出相关的对象、量、角色或体验，并说清怎样联系或区分它们？"
+                 "能据此初步判断即可。只报名称、列零件或重说结果时，从他的话里选一处，请他把联系补上。",
+    "example": "只评保留关系的正例。在玩家自己的规则下，换过表面细节的例子为何仍成立？"
+               "可以承接前文、一笔说清。若只报另一个名称，问原有的哪一条关系还在。",
+    "boundary": "只评边界。把玩家的正例和眼前的近邻配成一对，查明哪处差别足以改变这一次判断，以及理由。"
+                "接受合理的程度变化或有根据的拿不准。如果两处同时改变而无法辨别依据，只追问其中一处。"
+                "若反例推翻了玩家的规则，请他修改那一条，接受明确缩小适用范围的修正。",
+}
+VARIATION_QUESTION = "换掉例子里一处显眼的细节，给我一个仍然算的例子。你凭什么认出它？"
+BOUNDARY_QUESTION = "沿用你刚举的例子，其余尽量照旧。只改哪一处，你就会改判或开始拿不准？说说理由。"
 LOCAL_NOTICE = "本地导师用词卡组织追问。请对照正例和边界，自行核对解释。"
 FALLBACK_NOTICE = "在线导师暂时未能回答，本回合由本地导师接续，请自行核对解释。"
 PUBLIC_CONCEPT = ("id", "term", "definition", "example", "boundary", "model", "objects")
@@ -71,6 +99,11 @@ class GameError(ValueError):
 
 def normalized(value):
     return "".join(c for c in unicodedata.normalize("NFKC", value).casefold() if c.isalnum())
+
+
+def answer_key(value):
+    # A sign, exponent or capital letter can be the entire difference between two cases.
+    return " ".join(unicodedata.normalize("NFC", value).split()).rstrip("。")
 
 
 def labels(row):
@@ -112,9 +145,28 @@ def input_string(data, key, default="", limit=96):
 
 def substantive(text):
     compact = normalized(text)
-    return (len(compact) >= 3 and len(set(compact)) >= 2
+    short_relation = len(compact) >= 2 and any(unicodedata.category(c) == "Sm" for c in text)
+    return ((short_relation or (len(compact) >= 3 and len(set(compact)) >= 2))
             and compact not in {"不知道", "我不知道", "不清楚", "不知道啊", "想不出来",
                                 "随便写写", "跳过吧", "我不会", "给我答案", "无所谓"})
+
+
+def turn_input(data, revision, stage):
+    if set(data) - {"text", "action", "revision"}:
+        raise GameError("回合请求中含有无法识别的字段。")
+    if "revision" in data:
+        version = data["revision"]
+        if type(version) is not int or version < 0:
+            raise GameError("回合版本有误。")
+        if version != revision:
+            raise GameError("这一局已有新的回复，请重新打开当前对话。", 409)
+    if stage == "done":
+        raise GameError("本局已经收卡。", 409)
+    text = input_string(data, "text", limit=MAX_TEXT)
+    action = input_string(data, "action", limit=30)
+    if bool(text) == bool(action):
+        raise GameError("请提交一句话，或选一个当前动作。")
+    return text, action
 
 
 @dataclass
@@ -139,6 +191,16 @@ class Round:
     card: dict | None = None
     notice: str = ""
     retelling: str = ""
+    family_index: int | None = None
+    in_character: bool = True
+    brief: bool = False
+    difficulty: int = 0
+    prediction: str = ""
+    seal: str = ""
+    waiting_for_seal: bool = False
+    used_fallback: bool = False
+    calibration: dict = field(default_factory=dict)
+    checked: bool = False
     last_active: float = field(default_factory=time.monotonic)
     lock: threading.RLock = field(default_factory=threading.RLock, repr=False)
 
@@ -157,19 +219,32 @@ class Round:
             # Catalogue entries are searchable. A unique scene title or variation
             # would identify the private card even without an explicit concept ID.
             return illustration(self.category, {"scene": REGIONS[self.category][1]}, revealed=False)
-        return illustration(self.category, self.row, revealed=True)
+        visual = illustration(self.category, self.row, revealed=True)
+        if self.family_index is not None:
+            visual["residentName"] = protocol_play.ISLANDS[self.family_index][2]
+        return visual
 
     def actions(self):
+        if self.waiting_for_seal:
+            return {"cancel": "回到原来的问题"}
         if self.stage == "guess":
             return {"hint": "再给一条线索", "reveal": "揭晓谜底"}
         if self.stage == "explain":
             if len(self.answers) == len(SUBSTEPS):
-                return {"selfcheck": "已对照，自查完成", "revise": "我想修改解释"}
-            return {"hint": "给我一点提示"}
+                result = {"selfcheck": "已对照，自查完成", "revise": "我想修改解释"}
+                if not self.seal:
+                    result["seal"] = "试一次预测"
+                return result
+            result = {"hint": "给我一点提示"}
+            if self.answers:
+                result["revise"] = "我想修改解释"
+            return result
         if self.stage == "name":
             result = {"hint": "给我命名提示"}
             if self.name:
                 result["revise"] = "重新起名"
+            elif len(self.answers) == len(SUBSTEPS) and not self.seal:
+                result["seal"] = "试一次预测"
             return result
         if self.stage == "reflect":
             result = {"hint": "给我一点提示"}
@@ -180,6 +255,11 @@ class Round:
 
     def public(self):
         revealed = self.stage != "guess"
+        calibration_slot = None
+        if self.stage == "explain" and not self.answers:
+            calibration_slot = "before"
+        elif self.stage == "reflect":
+            calibration_slot = "after"
         return {
             "id": self.id, "revision": self.revision, "stage": self.stage,
             "teacher": self.teacher, "category": self.category, "scope": self.row["scope"] if revealed else self.scope,
@@ -188,16 +268,20 @@ class Round:
             "actions": [{"id": key, "label": val} for key, val in self.actions().items()],
             "concept": {k: self.row[k] for k in PUBLIC_CONCEPT} if revealed else None,
             "card": self.card, "notice": self.notice,
+            "calibrationSlot": calibration_slot, "calibration": self.calibration.copy(),
         }
 
     def start(self, known):
         if self.provider == "local":
             self.notice = LOCAL_NOTICE
+        self.family_index = next((i for i, terms in enumerate(protocol_play.FAMILY_TERMS)
+                                  if self.row["term"] in terms.split()), None)
         if known:
             self.enter_explanation("你选择了")
             return
         self.clues = self.build_clues()
         opening = OPENINGS[self.teacher]
+        opening += protocol_play.DISCOVERY
         first = self.clues[0]
         self.prompt(first if mentions_label(opening, self.row) else opening + "\n" + first)
 
@@ -226,36 +310,80 @@ class Round:
         self.prompt(line)
 
     def enter_explanation(self, intro):
+        replay = ""
+        if self.stage == "guess" and self.clues:
+            clue = self.clues[self.clues_given - 1]
+            replay = f"回看「{clue}」：词卡里的情形是「{self.row['example']}」。"
+            if self.prediction:
+                replay += f"你封存的预测是「{self.prediction}」。"
         self.change_stage("explain")
         row = self.row
-        name = self.visual()["residentName"]
-        self.prompt(f"{intro}「{row['term']}」。现在从岛民的语言里拿走这个词，眼前的事照常发生。\n"
-                    f"{row['scene']}。{name}翻开空白的记录簿，想给下一个来到这里的人留张字条。\n"
-                    f"“{EXPLANATION_PROMPTS[self.teacher]}”")
+        objects = "、".join(row["objects"][:3])
+        level = "也可先报「把握 1」到「把握 5」。"
+        if self.brief:
+            self.prompt(f"{intro}「{row['term']}」。{replay} {self.relation_question()}")
+            return
+        if self.in_character:
+            if self.family_index is None:
+                name = self.visual()["residentName"]
+                voice = f"{name}把灯移近：「{EXPLANATION_PROMPTS[self.teacher]}」我认得{objects}。"
+            else:
+                island, family, name, phrase, vocab = protocol_play.ISLANDS[self.family_index]
+                voice = f"{island}的{family}派来了{name}：「{phrase}」他们能用的说法有{vocab}。"
+            setting = f"{row['scene']}里传来翻页声。{voice}\n{row['example']}下一班人还要辨认同样的事，得给他们留下可照做的判断依据。"
+        else:
+            setting = f"请围绕这件具体的事展开解释：{row['example']}"
+        lead = f"{intro}「{row['term']}」。{replay}"
+        self.prompt(f"{lead}\n{setting}\n{level}{protocol_play.DISCOVERY}\n{self.relation_question()}")
+
+    def relation_question(self):
+        if self.difficulty > 0:
+            return "若两种说法都解释得了眼前这件事，观察哪一处才能分开它们？"
+        if self.difficulty < 0:
+            return f"先看「{self.row['objects'][0]}」。从它身上能看出哪一处变化或联系？"
+        topic = self.row["scope"] if self.category == "general" else self.category
+        return RELATION_QUESTIONS.get(topic, "先挑出这里起作用的人、事物或条件。它们怎样联系起来，能让我认出眼前的情形？")
 
     def coached(self, text, objective, fallback):
         if self.provider == "local":
             return None
+        if self.stage != "guess" and self.family_index is not None and self.in_character:
+            island, family, name, phrase, vocab = protocol_play.ISLANDS[self.family_index]
+            objective += f" 你是{island}的{name}，沿用{family}的说法：{vocab}。"
+        if not self.in_character:
+            objective += " 用主持人的声音直接问，不扮演居民。"
+        if self.brief:
+            objective += " 只给一句简短反馈。"
         context = {"stage": self.stage, "teacher": self.teacher, "concept": self.row,
                    "history": list(self.turns)[:-1], "answer": text,
+                   "learner_work": self.answers.copy(),
                    "objective": objective, "reference_reply": fallback}
         try:
             return providers.coach(self.provider, context)
         except providers.ProviderError:
+            self.used_fallback = True
             self.notice = FALLBACK_NOTICE
             return None
 
     def do_action(self, action):
-        if action == "reveal":
+        if action == "seal":
+            self.waiting_for_seal = True
+            self.prompt("岛民把模型停在改变之前。挑一处还没试过的条件，只动这一处。照你的规则，你预计会观察到什么？")
+        elif action == "cancel":
+            self.waiting_for_seal = False
+            self.prompt(self.current_question())
+        elif action == "reveal":
             self.enter_explanation("谜底揭晓。刚才的线索指向")
         elif action == "hint":
             if self.stage == "guess":
                 self.next_clue()
             else:
-                hints = HINTS[self.stage]
+                part = SUBSTEPS[len(self.answers)] if self.stage == "explain" else self.stage
+                hints = HINTS[part]
                 self.prompt(hints[min(self.hint_count, len(hints) - 1)])
                 self.hint_count += 1
         elif action == "selfcheck":
+            self.checked = True
             self.enter_naming()
         elif action == "revise":
             if self.stage == "name":
@@ -263,9 +391,11 @@ class Round:
                 self.prompt("把刚才那个名字暂且搁下。你现在想留下哪几个字？")
             else:
                 self.answers.clear()
+                self.seal = ""
                 self.needs_selfcheck = False
+                self.checked = False
                 self.hint_count = 0
-                self.prompt("我的纸上又空出了一行。请用自己的话重新解释一遍。")
+                self.prompt("把刚才经不起检验的那一处改进你的说法里。" + self.relation_question())
         elif action == "finish":
             self.finish()
 
@@ -274,25 +404,24 @@ class Round:
             self.prompt("对照刚才的两种情形，再看自己的解释。需要调整就点「我想修改解释」，核对完可以继续命名。")
             return
         part = SUBSTEPS[len(self.answers)]
+        answer = answer_key(text)
+        references = ("clue", "definition", "example", "boundary")
+        if any(answer == answer_key(self.row[key]) for key in references):
+            question = self.relation_question() if part == "mechanism" else HINTS[part][0]
+            self.prompt("词卡里也有这句话。我想听听你怎样用它。" + question)
+            return
         if part == "mechanism" and mentions_label(text, self.row):
             self.prompt("你刚用了岛上失去的那个词。遮住它和它的近义词，能从眼前发生的事重新讲一次吗？")
             return
-        if not substantive(text) or normalized(text) in {normalized(x) for x in self.answers.values()}:
-            self.prompt({"mechanism": "请从你眼前的一处变化或关系说起，我该怎样认出它？",
-                         "example": "换成一件真的能遇到的事，指出哪一处合乎你刚才的说法。",
-                         "boundary": "试着改动上一例里的一项条件。到哪一步你会改判？"}[part])
+        if part == "mechanism":
+            items = [s.strip() for s in re.split(r"[、，,；;\s]+", answer) if s.strip()]
+            if items and all(s in self.row["objects"] for s in items):
+                self.prompt("我找到了你指出的东西。" + self.relation_question())
+                return
+        if not substantive(text) or any(answer == answer_key(v) for v in self.answers.values()):
+            self.prompt(HINTS[part][0])
             return
-        objectives = {
-            "mechanism": "本轮只审玩家能否用岛民可用的语言，交代可理解的机制或判别关系。正例和边界各在后续回合检验。",
-            "example": "本轮只审玩家的正例是否贴合本义和先前的解释，指出哪一个具体条件吻合。边界将在下一轮考查。",
-            "boundary": "本轮只审这一近似反例和理由能否区分边界；结合玩家此前自己的解释和正例，检查是否有实质错误。",
-        }
-        next_prompt = {
-            "mechanism": "我先记下你的说法。给我举一件具体的事，指出它哪里合乎你刚才说的条件？",
-            "example": "现在把条件轻轻改动一下。什么情形看着相像，你却会把它排除在外？请说说分界在哪里。",
-            "boundary": "把这条分界和前面的解释放在一起看看。",
-        }[part]
-        result = self.coached(text, objectives[part], next_prompt)
+        result = self.coached(text, EXPLANATION_OBJECTIVES[part], HINTS[part][0])
         if result and result["verdict"] != "advance":
             self.prompt(result["reply"])
             return
@@ -301,26 +430,41 @@ class Round:
         self.answers[part] = text
         self.hint_count = 0
         if part != "boundary":
+            next_prompt = VARIATION_QUESTION if part == "mechanism" else BOUNDARY_QUESTION
+            if self.difficulty > 0:
+                next_prompt += "请说清哪项条件必须保持不变。"
+            elif self.difficulty < 0:
+                next_prompt = HINTS["example" if part == "mechanism" else "boundary"][0]
             self.prompt(self.followup(result, next_prompt))
         elif self.needs_selfcheck:
-            self.prompt(f"词卡上的正例写着：{self.row['example']}\n再看边界：{self.row['boundary']}\n"
-                        "请核对自己写的解释：它能容纳正例、排除近邻，并说清理由吗？核对完可进入命名，也能回头修改。")
+            check = (f"你留下的判断依据是「{self.answers['mechanism']}」。\n"
+                     f"词卡上的正例写着「{self.row['example']}」\n再看边界「{self.row['boundary']}」\n"
+                     "只凭你的依据，能说清这两例为什么该分开，或差别有多大吗？核对后可以命名，也可以修改解释。")
+            self.prompt(self.followup(result, check))
         else:
-            self.enter_naming()
+            self.enter_naming(result)
 
     @staticmethod
     def followup(result, next_prompt):
-        if not result or result["reply"] == next_prompt:
+        if not result:
             return next_prompt
-        return result["reply"] + "\n" + next_prompt
+        note = result["reply"]
+        if note == next_prompt or "？" in note or "?" in note:
+            return next_prompt
+        return note + "\n" + next_prompt
 
-    def enter_naming(self):
+    def enter_naming(self, result=None):
         self.change_stage("name")
+        if len(self.answers) < len(SUBSTEPS):
+            self.prompt("从你已有的线索里选一个落脚点，再把关键区别压进一个短名字。你想叫什么？")
+            return
         self.retelling = (f"我是{self.visual()['residentName']}。你交给我的说法是「{self.answers['mechanism']}」。"
                           f"要用它认事情，你给的例子是「{self.answers['example']}」。"
-                          f"到「{self.answers['boundary']}」这条界线，我得重新判断。")
-        self.prompt(self.retelling + "\n从刚才的解释里，选一类事物，再选一个区别于近邻的特征。"
-                    "把这两点压进一个你自己造的短名字，你想叫它什么？")
+                          f"到「{self.answers['boundary']}」这条界线，我得重新判断。"
+                          f"下次遇见像「{self.row['scene']}」的场面，我会先按你的依据判断，再动一处条件复查。")
+        question = (self.retelling + "\n你先把对象连成了一条判断依据，再用一个仍成立的例子和一个近邻检验了它。"
+                    "现在把你想留下的区别压进一个短名字，你想叫什么？")
+        self.prompt(self.followup(result, question))
 
     def naming(self, text):
         if not self.name:
@@ -336,57 +480,139 @@ class Round:
         if not substantive(text) or normalized(text) == normalized(self.name):
             self.prompt(f"从「{self.name}」里挑一个字，说说少了它容易把什么东西也算进来。")
             return
-        question = f"如果换一个人物、地点或外形，什么条件还必须保留，你才肯沿用「{self.name}」？"
-        result = self.coached(text, f"检查玩家已造的名字「{self.name}」和本次命名理由；只审名，不给候选名。", question)
+        question = f"为「{self.name}」找个这局没谈过的情形。你会怎样用刚才的依据判断它算不算，或算到什么程度？"
+        result = self.coached(text, f"检查玩家已造的名字「{self.name}」和理由有没有收住刚才检验过的区别。只审名，保留玩家的命名权。",
+                              "你留下的哪个字，能帮我分清刚才那对例子？")
         if result and result["verdict"] != "advance":
             self.prompt(result["reply"])
             return
         self.rationale = text
         self.change_stage("reflect")
+        if "before" in self.calibration:
+            question += f" 开讲前你的把握是 {self.calibration['before']}，现在也可报「把握 1」到「把握 5」。"
         self.prompt(self.followup(result, question))
 
     def reflect(self, text):
         if not substantive(text):
-            self.prompt("挑一个你会改的条件，说说改了之后你会怎样判断。")
+            self.prompt(HINTS["reflect"][1 if self.reflections else 0])
             return
-        question = "把这条分界带回生活。下次碰到什么事，你会用它重新做一次判断？"
-        result = self.coached(text, "围绕玩家这次的回望，点明一处具体的条件、界限或迁移；只评当前回答。", question)
+        if self.reflections:
+            objective = "检验玩家说出的哪一种观察会让原判断失效、变得没把握，或需要缩小范围。"
+        else:
+            objective = "检验迁移。玩家在新情形里作了什么判断或预测，用到先前哪条关系？若只重述定义，问在这件事里会看到什么。"
+        result = self.coached(text, objective, HINTS["reflect"][1 if self.reflections else 0])
         if result and result["verdict"] != "advance":
             self.prompt(result["reply"])
             return
         self.reflections.append(text)
         if len(self.reflections) == 1:
-            self.prompt(self.followup(result, question))
+            self.prompt(self.followup(result, "在这个新情形里，哪条容易忽略的线索会让你改口或给规则加个限定？"))
         else:
-            self.finish()
+            self.finish(result)
 
-    def finish(self):
+    def finish(self, result=None):
+        complete = bool(self.rationale and self.reflections and len(self.answers) == len(SUBSTEPS))
+        evaluation = "本局随记"
+        if complete:
+            if self.checked:
+                evaluation = "学习者自查"
+            elif self.provider == "local" or self.used_fallback or self.needs_selfcheck:
+                evaluation = "含本地练习，待自查"
+            else:
+                evaluation = "在线导师复核"
         self.change_stage("done")
         self.card = {
             "term": self.row["term"], "name": self.name, "definition": self.row["definition"],
-            "explanation": self.answers["mechanism"],
-            "reflection": "\n".join(self.reflections), "example": self.answers["example"],
-            "boundary": self.answers["boundary"], "rationale": self.rationale, "retelling": self.retelling,
-            "evaluation": "学习者自查" if self.needs_selfcheck else "在线导师复核",
+            "explanation": self.answers.get("mechanism", ""),
+            "reflection": "\n".join(self.reflections), "example": self.answers.get("example", ""),
+            "boundary": self.answers.get("boundary", ""), "rationale": self.rationale, "retelling": self.retelling,
+            "evaluation": evaluation, "partial": not complete, "testPrediction": self.seal,
+            "transfer": self.reflections[0] if self.reflections else "",
+            "insight": self.reflections[1] if len(self.reflections) > 1 else "",
+            "calibration": dict(self.calibration), "prediction": self.prediction,
+            "takeaway": "下次碰到看似相同的情形，先只换一处细节，再看看你这次找出的依据是否还管用。",
         }
-        self.prompt(f"{self.visual()['residentName']}把「{self.name}」和你写的解释记在了一起。"
-                    "下次在别处碰见一个仅差一项条件的近邻，试着用自己的新名辨认它。")
+        self.prompt(self.followup(result, f"「{self.name}」和你的解释已记在卡里。" if self.name else "已收下这局实际留下的记录。"))
+
+    def command(self, text):
+        if text == "口令":
+            self.prompt(protocol_play.COMMANDS)
+        elif text in ("收", "收卡"):
+            self.finish()
+        elif text in ("出戏", "入戏"):
+            self.in_character = text == "入戏"
+            speaker = self.visual()["residentName"] if self.in_character and self.stage != "guess" else "主持人"
+            self.prompt(f"{speaker}接话。{self.current_question()}")
+        elif text == "快一点":
+            self.brief = True
+            self.prompt(self.current_question())
+        elif text in ("难一点", "简单点"):
+            self.difficulty = 1 if text == "难一点" else -1
+            if self.stage == "guess" and self.difficulty < 0:
+                self.next_clue()
+            else:
+                self.prompt(self.current_question())
+        elif text == "换族":
+            if self.stage == "guess":
+                self.prompt("猜词时仍守着谜底。揭晓后可以换一族重讲。")
+            else:
+                self.family_index = 0 if self.family_index is None else (self.family_index + 1) % len(protocol_play.ISLANDS)
+                self.answers.clear()
+                self.reflections.clear()
+                self.calibration.clear()
+                self.name = self.rationale = self.retelling = ""
+                self.checked = self.needs_selfcheck = False
+                self.seal = ""
+                self.waiting_for_seal = False
+                self.enter_explanation("换一座岛，重新讲")
+        elif text in ("跳到命名", "跳到回望"):
+            self.waiting_for_seal = False
+            if self.stage == "guess":
+                self.prompt(f"这次要讲的是「{self.row['term']}」。")
+            if text == "跳到命名":
+                self.change_stage("name")
+                self.name = self.rationale = ""
+                self.reflections.clear()
+                self.enter_naming()
+            else:
+                self.change_stage("reflect")
+                self.prompt(self.current_question())
+        elif text.startswith("封存") and self.stage == "guess":
+            guess = text[2:].strip(" ：:")
+            if guess:
+                self.prediction = guess
+                self.prompt("预测已封存，揭晓时一起回看。")
+            else:
+                self.prompt("在「封存」后写下你的预测。")
+        elif re.fullmatch(r"把握\s*[1-5１-５]", text):
+            when = "before" if self.stage == "explain" and not self.answers else "after" if self.stage == "reflect" else ""
+            if when:
+                self.calibration[when] = int(text[-1])
+                self.prompt("记下了。" + self.current_question())
+            else:
+                self.prompt("在刚开始解释或进入回望时，可以报一次把握。")
+        else:
+            return False
+        return True
+
+    def current_question(self):
+        if self.stage == "guess":
+            return ("哪一处细节能把最像的两个候选分开？" if self.difficulty > 0
+                    else "按已经翻开的线索，你想猜哪个词？")
+        if self.stage == "explain":
+            if len(self.answers) == len(SUBSTEPS):
+                return "对照词卡的正例和边界，你要修改还是自查完成？"
+            if not self.answers:
+                return self.relation_question()
+            return HINTS[SUBSTEPS[len(self.answers)]][2 if self.difficulty < 0 else 0]
+        if self.stage == "name":
+            if self.name:
+                return f"「{self.name}」的哪个字把容易混进来的近邻挡住了？"
+            return HINTS["name"][2 if self.difficulty > 0 else 0] + " 你想叫什么？"
+        return HINTS["reflect"][1 if self.reflections or self.difficulty > 0 else 0]
 
     def submit(self, data):
-        if set(data) - {"text", "action", "revision"}:
-            raise GameError("回合请求中含有无法识别的字段。")
-        if "revision" in data:
-            version = data["revision"]
-            if type(version) is not int or version < 0:
-                raise GameError("回合版本有误。")
-            if version != self.revision:
-                raise GameError("这一局已有新的回复，请重新打开当前对话。", 409)
-        if self.stage == "done":
-            raise GameError("本局已经收卡。", 409)
-        text = input_string(data, "text", limit=MAX_TEXT)
-        action = input_string(data, "action", limit=30)
-        if bool(text) == bool(action):
-            raise GameError("请提交一句话，或选一个当前动作。")
+        text, action = turn_input(data, self.revision, self.stage)
         actions = self.actions()
         if text:
             shortcut = {"提示": "hint", "再来一条": "hint", "认输": "reveal",
@@ -398,8 +624,17 @@ class Round:
         self.say("user", text or actions[action])
         if self.provider != "local":
             self.notice = ""
-        if action:
+        if text and not action and self.command(text):
+            pass
+        elif action:
             self.do_action(action)
+        elif self.waiting_for_seal:
+            if substantive(text):
+                self.seal = text
+                self.waiting_for_seal = False
+                self.prompt("预测已写下。可以动手比较或对照刚才的两例，看看是否要修改。\n" + self.current_question())
+            else:
+                self.prompt("先选一处改动，再说你预计会看到的结果。")
         elif self.stage == "guess":
             if is_guess(text, self.row):
                 self.enter_explanation("猜中了，就是")
@@ -427,6 +662,11 @@ class Round:
 
 class GameStore:
     def __init__(self, data_dir):
+        if __package__:
+            from . import workshop
+        else:
+            import workshop
+        self.workshop = workshop
         self.rows = {}
         self.index = {}
         self.summaries = []
@@ -453,31 +693,38 @@ class GameStore:
             scopes = list(dict.fromkeys(r["scope"] for r in rows))
             items.append({"id": category, "name": REGIONS[category][0], "count": len(rows), "scopes": scopes})
         return {"categories": items, "concepts": self.summaries, "providers": providers.list_providers(),
+                "modes": self.workshop.catalog(),
                 "teachers": [{"id": key, "name": name} for key, name in TEACHERS.items()]}
 
     def create(self, data):
-        if set(data) - {"category", "scope", "teacher", "provider", "conceptId"}:
+        if set(data) - {"category", "scope", "teacher", "provider", "conceptId", "mode"}:
             raise GameError("开局请求中含有无法识别的字段。")
         category = input_string(data, "category", "general")
         scope = input_string(data, "scope", "全部")
         teacher = input_string(data, "teacher", "guide")
         provider = input_string(data, "provider", "local")
         known = input_string(data, "conceptId")
+        mode = input_string(data, "mode")
         if category not in self.rows or teacher not in TEACHERS:
             raise GameError("请选择词库中的领域和导师。")
         configured = {p["id"] for p in providers.list_providers() if p["configured"]}
         if provider not in configured:
             raise GameError("所选模型尚未配置，请选择可用的导师服务。")
+        choices = [r for r in self.rows[category] if scope == "全部" or r["scope"] == scope]
+        if not choices:
+            raise GameError("所选范围内没有词条。")
+        if mode and mode not in self.workshop.MODES:
+            raise GameError("请选择玩法册中的练习。")
         if known:
             row = self.index.get(known)
             if not row or category != row["category"] or scope not in ("全部", row["scope"]):
                 raise GameError("这个词条不属于所选领域或范围。")
         else:
-            choices = [r for r in self.rows[category] if scope == "全部" or r["scope"] == scope]
-            if not choices:
-                raise GameError("所选范围内没有词条。")
             row = secrets.choice(choices)
-        game = Round(row, category, scope, teacher, provider)
+        if mode:
+            game = self.workshop.WorkshopRound(mode, row, choices, scope, teacher, provider)
+        else:
+            game = Round(row, category, scope, teacher, provider)
         game.start(known)
         with self.lock:
             now = time.monotonic()

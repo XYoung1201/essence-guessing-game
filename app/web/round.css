@@ -566,3 +566,45 @@
   color: #335642;
   font-variant-numeric: tabular-nums;
 }
+
+.round-practice-status {
+  color: var(--pine);
+  font-size: 14px;
+  font-weight: 650;
+}
+.round-setting {
+  line-height: 1.75;
+  padding: 12px 15px;
+  margin: 8px 0 0;
+  border-left: 3px solid #9eae8c;
+  background: #edf0e6;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.round-more-actions {
+  margin-top: 7px;
+}
+.round-more-actions summary {
+  color: #465e4d;
+  cursor: pointer;
+  font-size: 13px;
+  padding: 5px 0;
+}
+.round-card-fields dd {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.round-calibration {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+}
+.round-calibration select {
+  padding: 4px;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font: inherit;
+}

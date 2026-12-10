@@ -1,5 +1,6 @@
 import { icon, fillIcons } from './icons.js';
 import { openRound } from './round.js';
+import { cardFields } from './card.js';
 
 const regions = [
   {
@@ -140,6 +141,10 @@ let catalog = null,
   atlasLimit = 20,
   timer;
 let resume = read(sessionStorage, 'session', null);
+function modeHistory() {
+  const history = read(localStorage, 'modeHistory', []);
+  return Array.isArray(history) ? history : [];
+}
 const selected = () => regions.find((r) => r.id === choice.category);
 const selectedTeacher = () => teachers.find((t) => t.id === choice.teacher);
 const scopesFor = (id) => catalog?.categories.find((r) => r.id === id)?.scopes || [];
@@ -263,6 +268,7 @@ function renderExplore() {
     choice.scope === '全部' ? '全部范围' : choice.scope,
     selectedTeacher().name,
   ].join('　·　');
+  $('#modes-open').disabled = running || !catalog?.modes?.length;
   $('#resume-panel').hidden = !resume?.id;
   if (resume?.id) $('#resume-label').textContent = '未完成的航行 · ' + (resume.scene || '群岛探索');
 }
@@ -270,6 +276,11 @@ function showSheet(title, contents) {
   $('#sheet-title').textContent = title;
   $('#sheet-body').replaceChildren(...contents);
   if (!$('#sheet').open) $('#sheet').showModal();
+  else {
+    $('#sheet-title').tabIndex = -1;
+    $('#sheet-title').focus({ preventScroll: true });
+    $('#sheet').scrollTop = 0;
+  }
 }
 function guide() {
   const list = make('ol', 'steps');
@@ -289,8 +300,56 @@ function guide() {
     list.append(li);
   }
   const controls = make('div', 'sheet-actions');
+  if (catalog?.modes?.length) controls.append(makeButton('button outline', '打开玩法册', modeBook));
   controls.append(makeButton('button pine', '回到探索', () => $('#sheet').close()));
   showSheet('四幕玩法', [list, controls]);
+}
+function modeBook() {
+  const modes = catalog?.modes || [];
+  if (!modes.length) return;
+  const groups = [...new Set(modes.map((mode) => mode.group))];
+  const tabs = make('div', 'mode-groups');
+  tabs.setAttribute('role', 'group');
+  tabs.setAttribute('aria-label', '玩法类别');
+  const label = make('label', 'mode-select-label', '选择玩法');
+  const select = make('select', 'mode-select');
+  label.htmlFor = select.id = 'mode-select';
+  const description = make('div', 'mode-description');
+  description.setAttribute('aria-live', 'polite');
+  const controls = make('div', 'sheet-actions');
+  const launch = makeButton('button pine', '进入练习', () => start(null, select.value));
+  const draw = makeButton('button outline', '抽个没练过的', () => {
+    const group = modes.find((mode) => mode.id === select.value).group;
+    const history = modeHistory();
+    const unplayed = modes.filter((mode) => mode.group === group && !history.includes(mode.id));
+    if (!unplayed.length) return;
+    select.value = unplayed[Math.floor(Math.random() * unplayed.length)].id;
+    describe();
+  });
+  controls.append(draw, launch);
+  function describe() {
+    const mode = modes.find((item) => item.id === select.value);
+    const history = modeHistory();
+    draw.disabled = modes.filter((item) => item.group === mode.group).every((item) => history.includes(item.id));
+    draw.title = draw.disabled ? '这一组的玩法都已开始过' : '从本机尚未开始的玩法中抽取';
+    description.replaceChildren(make('h3', '', mode.title), make('p', '', mode.focus),
+      make('span', 'meta', mode.group === '主线练法'
+        ? [selected().name, choice.scope, selectedTeacher().name].join(' · ')
+        : '玩法自带情境 · ' + selectedTeacher().name));
+  }
+  function activate(group) {
+    [...tabs.children].forEach((tab) => tab.setAttribute('aria-pressed', String(tab.dataset.group === group)));
+    populateSelect(select, modes.filter((mode) => mode.group === group).map((mode) => [mode.id, mode.title]));
+    describe();
+  }
+  groups.forEach((group) => {
+    const tab = makeButton('pill', group, () => activate(group));
+    tab.dataset.group = group;
+    tabs.append(tab);
+  });
+  select.addEventListener('change', describe);
+  activate(groups[0]);
+  showSheet('玩法册', [tabs, label, select, description, controls]);
 }
 function settings() {
   const note = make('p', '', '选择随行导师使用的对话模型。本地导师可直接使用。');
@@ -362,7 +421,7 @@ function addCard(card, session) {
 }
 function present(session) {
   if (session.stage !== 'done') {
-    resume = { id: session.id, scene: session.scene };
+    resume = { id: session.id, scene: session.mode?.title || session.scene };
     write(sessionStorage, 'session', resume);
   }
   renderExplore();
@@ -375,7 +434,7 @@ function present(session) {
         resume = null;
         remove(sessionStorage, 'session');
       } else {
-        resume = { id: current.id, scene: current.scene };
+        resume = { id: current.id, scene: current.mode?.title || current.scene };
         write(sessionStorage, 'session', resume);
       }
       renderExplore();
@@ -385,14 +444,16 @@ function present(session) {
 }
 function setBusy(busy) {
   running = busy;
+  $('#modes-open').disabled = busy || !catalog?.modes?.length;
   for (const sel of ['#start-round', '#start-bottom', '#resume']) $(sel).disabled = busy;
   if (busy) $('#start-round span').textContent = '准备航线…';
   else $('#start-round span').textContent = '开始探索';
 }
-async function start(concept) {
+async function start(concept, mode) {
   if (running) return;
   setBusy(true);
   const payload = { ...choice };
+  if (mode) payload.mode = mode;
   if (concept) {
     payload.category = concept.category;
     payload.scope = concept.scope;
@@ -404,10 +465,22 @@ async function start(concept) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
+    if (mode) {
+      const history = modeHistory();
+      write(localStorage, 'modeHistory', [...new Set([...history, mode])]);
+    }
     if ($('#sheet').open) $('#sheet').close();
     present(session);
   } catch (err) {
-    toast(err.message);
+    if ($('#sheet').open) {
+      let message = $('#sheet-body [role="alert"]');
+      if (!message) {
+        message = make('p', 'issue');
+        message.setAttribute('role', 'alert');
+        $('#sheet-body').append(message);
+      }
+      message.textContent = err.message;
+    } else toast(err.message);
   } finally {
     setBusy(false);
   }
@@ -525,30 +598,34 @@ function renderAtlas() {
     );
   if (loadError && !catalog) container.append(empty('未能读取词库。', '重新连接', loadCatalog));
 }
-function reviewCard(card) {
+function reviewCard(card, recall = '') {
   const contents = [];
-  for (const [name, value] of [
-    ['我起的新名', card.name],
-    ['词卡释义', card.definition],
-    ['我的解释', card.explanation],
-    ['我给的正例', card.example],
-    ['我划的边界', card.boundary],
-    ['命名理由', card.rationale],
-    ['我的回望', card.reflection],
-    ['核对方式', card.evaluation],
-  ]) {
+  for (const [name, value] of [['这次回炉', recall], ['我起的新名', card.name], ...cardFields(card)]) {
     if (!value) continue;
     const line = make('div', 'review-line');
     line.append(make('strong', '', name), make('p', '', String(value)));
     contents.push(line);
   }
   const target = catalog?.concepts.find((c) => c.id === card.conceptId);
-  if (target) {
+  const mode = catalog?.modes?.find((item) => item.id === (card.mode?.id || card.mode));
+  if (mode || target) {
     const controls = make('div', 'sheet-actions');
-    controls.append(makeButton('button pine', '再练一次', () => start(target)));
+    controls.append(makeButton('button pine', '再练一次', () => mode ? start(null, mode.id) : start(target)));
     contents.push(controls);
   }
-  showSheet(card.term + ' · 本质卡', contents);
+  showSheet(card.term + (card.partial ? ' · 未完手记' : ' · 本质卡'), contents);
+}
+function recallCard(card) {
+  const field = make('textarea', 'round-input');
+  const label = make('label', 'mode-select-label', '换一个今天遇到的例子，你会怎样向新居民讲清这个关系？');
+  label.htmlFor = field.id = 'recall-answer';
+  field.rows = 3;
+  const compare = makeButton('button pine', '对照原卡', () => reviewCard(card, field.value.trim()));
+  compare.disabled = true;
+  field.addEventListener('input', () => { compare.disabled = !field.value.trim(); });
+  const controls = make('div', 'sheet-actions');
+  controls.append(compare);
+  showSheet('回炉 · ' + (card.name || card.term), [label, field, controls]);
 }
 function renderJournal() {
   const content = $('#journal-content'),
@@ -572,13 +649,15 @@ function renderJournal() {
       make(
         'span',
         'meta',
-        new Date(card.created).toLocaleDateString('zh-CN') + ' · ' + (card.scene || '失语群岛'),
+        new Date(card.created).toLocaleDateString('zh-CN') + ' · ' + (card.mode?.title || (card.mode ? '专项练习' : card.scene) || '失语群岛'),
       ),
       make('strong', '', card.name || card.term),
-      make('span', 'scene-caption', card.term),
+      make('span', 'scene-caption', [card.term, card.partial ? '未完手记' : ''].filter(Boolean).join(' · ')),
     );
     b.append(sceneCover(card), info);
-    grid.append(b);
+    const entry = make('div', 'journal-entry');
+    entry.append(b, makeButton('text-link recall-link', '回炉练习', () => recallCard(card)));
+    grid.append(entry);
   }
   content.append(grid);
 }
@@ -638,6 +717,7 @@ $('#sheet').addEventListener('click', (e) => {
   }
 });
 for (const id of ['#start-round', '#start-bottom']) $(id).addEventListener('click', () => start());
+$('#modes-open').addEventListener('click', modeBook);
 $('#resume').addEventListener('click', continueRound);
 $('#atlas-domain').addEventListener('change', () => {
   $('#atlas-scope').value = '';

@@ -1239,3 +1239,60 @@ button {
     object-position: 76% center;
   }
 }
+
+.mode-groups {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 18px;
+}
+.mode-select-label {
+  display: block;
+  margin-bottom: 8px;
+  font-weight: 650;
+}
+.mode-select {
+  width: 100%;
+  padding: 11px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+}
+.mode-description {
+  margin-top: 18px;
+  padding: 15px;
+  background: #edf1e8;
+  border-radius: 8px;
+}
+.mode-description h3 {
+  font-family: var(--serif);
+  margin: 0;
+}
+.mode-description p {
+  margin: 6px 0 12px;
+}
+.journal-entry {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
+}
+.recall-link {
+  align-self: start;
+  padding: 7px 12px;
+}
+.review-line p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 600px) {
+  .departure {
+    flex-wrap: wrap;
+  }
+  .departure > .departure-actions {
+    display: flex;
+    gap: 8px;
+  }
+}

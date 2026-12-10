@@ -1,4 +1,5 @@
 import { icon } from './icons.js';
+import { cardFields } from './card.js';
 import { experimentFor } from './experiments.js';
 
 const acts = [
@@ -591,8 +592,8 @@ function createScene(session, uid, expanded) {
   }
   const caption = el('figcaption', 'round-figcaption');
   const location = el('span', 'round-location');
-  location.append(icon('pin'), [domains[category], session.scope].filter(Boolean).join(' · '));
-  const name = el('h3', 'round-scene-title', scene);
+  location.append(icon('pin'), session.mode?.group || [domains[category], session.scope].filter(Boolean).join(' · '));
+  const name = el('h3', 'round-scene-title', session.mode ? session.mode.title : scene);
   caption.append(location, name);
 
   const resident = el('div', 'round-resident');
@@ -602,8 +603,10 @@ function createScene(session, uid, expanded) {
     el('span', 'round-resident-title', '此地居民'),
     el('strong', 'round-resident-name', residentName),
   );
-  art.append(backdrop, sparks, caption, resident);
+  art.append(backdrop, sparks, caption);
+  if (!session.mode || visual.residentName) art.append(resident);
   side.append(art);
+  if (session.mode) side.append(el('p', 'round-setting', scene));
   let model = null;
   if (revealed) {
     model = modelPanel(session.concept, seed, uid, expanded);
@@ -684,18 +687,15 @@ function finishedCard(session, close) {
   const card = session.card || {};
   const entry = el('article', 'round-card');
   const strap = el('div', 'round-card-strap');
-  strap.append(icon('journal'), '本质卡');
-  const title = el('h3', '', card.name || card.term || '本次回望');
-  const term = card.name && card.term ? el('p', 'round-card-term', '原词 · ' + card.term) : null;
+  strap.append(icon('journal'), card.partial ? '未完手记' : '本质卡');
+  const title = el('h3', '', card.name || card.title || card.term || '本次回望');
+  const term = card.term && card.term !== title.textContent
+    ? el('p', 'round-card-term', (session.mode ? '本局主题 · ' : '原词 · ') + card.term)
+    : null;
   entry.append(strap, title);
   if (term) entry.append(term);
   const fields = el('dl', 'round-card-fields');
-  for (const [label, value] of [
-    ['词卡释义', card.definition],
-    ['我的解释', card.explanation],
-    ['我的回望', card.reflection],
-    ['核对方式', card.evaluation],
-  ]) {
+  for (const [label, value] of cardFields(card)) {
     if (value) fields.append(el('dt', '', label), el('dd', '', value));
   }
   entry.append(fields);
@@ -716,10 +716,41 @@ function composer(session, act, uid, draft, submit) {
   field.value = draft;
   const tools = el('div', 'round-form-tools');
   const actions = el('div', 'round-actions');
+  const more = el('details', 'round-more-actions');
+  const secondary = el('div', 'round-actions');
+  more.append(el('summary', '', '更多操作'), secondary);
+  const primary = new Set(['hint', 'reveal', 'selfcheck', 'finish', 'revise', 'inquire', 'cancel']);
   for (const action of session.actions || []) {
     const choice = button('round-action', action.label, () => submit({ action: action.id }));
     choice.dataset.action = action.id;
-    actions.append(choice);
+    (primary.has(action.id) ? actions : secondary).append(choice);
+  }
+  if (!session.mode) {
+    secondary.append(button('round-action', '查看口令', () => submit({ text: '口令' }, true)));
+    if (session.stage === 'guess') {
+      const seal = button('round-action', '封存这条预测', () => {
+        if (field.value.trim()) submit({ text: '封存 ' + field.value.trim() });
+        else field.focus();
+      });
+      seal.title = '在回答框写下猜想，再封存到本质卡';
+      secondary.append(seal);
+    }
+    if (session.calibrationSlot) {
+      const label = el('label', 'round-calibration', '此刻的把握');
+      const select = el('select');
+      for (const [value, title] of [['', '选择把握'], ['1', '1 · 很没把握'], ['2', '2'], ['3', '3'], ['4', '4'], ['5', '5 · 很有把握']]) {
+        const option = el('option', '', title);
+        option.value = value;
+        select.append(option);
+      }
+      select.value = session.calibration?.[session.calibrationSlot] || '';
+      select.addEventListener('change', () => {
+        if (select.value) submit({ text: '把握 ' + select.value }, true);
+      });
+      label.append(select);
+      secondary.append(label);
+    }
+    secondary.append(button('round-action', '提前收卡', () => submit({ text: '收' })));
   }
   const send = el('button', 'round-submit');
   send.type = 'submit';
@@ -742,7 +773,8 @@ function composer(session, act, uid, draft, submit) {
   });
   tools.append(actions, send);
   form.append(label, field, tools);
-  return { element: form, field, send, actions };
+  if (secondary.childElementCount) form.append(more);
+  return { element: form, field, send };
 }
 
 async function exchange(path, init) {
@@ -763,7 +795,7 @@ async function exchange(path, init) {
     error.status = response.status;
     throw error;
   }
-  if (!body?.id || ![...acts.map((act) => act.id), 'done'].includes(body.stage))
+  if (!body?.id || ![...acts.map((act) => act.id), 'practice', 'done'].includes(body.stage))
     throw new Error('收到的回合不完整，请重试。');
   return body;
 }
@@ -851,19 +883,27 @@ export function openRound(initial, options = {}) {
     currentInput.field.readOnly = pending;
     currentInput.send.disabled = pending || !currentInput.field.value.trim();
     currentInput.send.firstChild.textContent = pending ? '回应中…' : '发送';
-    for (const choice of currentInput.actions.children) choice.disabled = pending;
+    for (const choice of currentInput.element.querySelectorAll('.round-action, select')) choice.disabled = pending;
     currentInput.element.setAttribute('aria-busy', String(pending));
   }
   function announceLatest() {
     const last = (session.turns || []).at(-1);
-    live.textContent = session.stage === 'done' ? '四幕探索已完成，本质卡已生成。' : last?.text || '';
+    live.textContent = session.stage === 'done' ? '本次练习已收入航行手记。' : last?.text || '';
   }
   function render(draft = '', focusComposer = false) {
     const done = session.stage === 'done';
-    const act = acts.find((item) => item.id === session.stage) || acts[3];
+    const mode = session.mode;
+    const act = mode ? { id: 'practice', prompt: mode.label || '你的回答', placeholder: '写下你的想法…' }
+      : acts.find((item) => item.id === session.stage) || acts[3];
     const teacherId = Object.hasOwn(teachers, session.teacher) ? session.teacher : 'guide';
-    heading.textContent = done ? '航行手记' : act.number + ' · ' + act.name;
-    nav.replaceChildren(stepper(session.stage));
+    heading.textContent = done ? '航行手记' : mode ? mode.title : act.number + ' · ' + act.name;
+    if (mode) {
+      const status = done ? (session.card?.partial ? '提前收局' : '练习完成')
+        : [mode.label, mode.step + ' / ' + mode.total].join(' · ');
+      nav.replaceChildren(el('span', 'round-practice-status', status));
+    } else if (done && session.card?.partial) {
+      nav.replaceChildren(el('span', 'round-practice-status', '提前收局'));
+    } else nav.replaceChildren(stepper(session.stage));
     const revealed = session.stage === 'guess' ? '' : session.concept?.id;
     const nextKey = JSON.stringify([session.scene, session.visual, revealed]);
     if (nextKey !== sceneKey) {
@@ -916,9 +956,10 @@ export function openRound(initial, options = {}) {
     });
     captureCard();
   }
-  async function submit(turn) {
+  async function submit(turn, preserveDraft = false) {
     if (busy || closed || session.stage === 'done') return;
     const originalStage = session.stage;
+    const originalStep = session.mode?.step;
     const draft = currentInput?.field.value || '';
     const path = '/api/sessions/' + encodeURIComponent(session.id);
     const payload = { ...turn };
@@ -933,7 +974,7 @@ export function openRound(initial, options = {}) {
         body: JSON.stringify(payload),
       });
       if (!closed) {
-        const keepDraft = !turn.text && originalStage === session.stage;
+        const keepDraft = (preserveDraft || !turn.text) && originalStage === session.stage && originalStep === session.mode?.step;
         render(keepDraft ? draft : '', true);
         announceLatest();
       } else captureCard();
@@ -947,7 +988,7 @@ export function openRound(initial, options = {}) {
             captureCard();
             return;
           }
-          render(originalStage === session.stage ? draft : '', true);
+          render(originalStage === session.stage && originalStep === session.mode?.step ? draft : '', true);
           message = '已同步到最新一轮。请查看导师的回应后继续。';
         } catch {
           message = '回合同步暂时失败。请返回大厅，再继续上次航行。';

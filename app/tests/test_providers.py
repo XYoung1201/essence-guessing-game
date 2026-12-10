@@ -27,6 +27,7 @@ CONTEXT = {
         "objects": ["一张纸", "一条折线"],
     },
     "history": [{"role": "user", "text": "我先比较了纸的面积。"}],
+    "learner_work": {"mechanism": "我先看线两侧的部分怎样配在一起。"},
     "answer": "我觉得两侧面积相同就够了。",
     "objective": "检查重合这个条件。",
     "reference_reply": "两块面积一样的纸一定能对齐吗？",
@@ -165,6 +166,7 @@ class ProviderTests(unittest.TestCase):
                 self.assertIn(CONTEXT["answer"], player_message)
                 self.assertIn(CONTEXT["history"][0]["text"], player_message)
                 self.assertIn(CONTEXT["concept"]["boundary"], system + player_message)
+                self.assertEqual(json.loads(player_message)["learner_work"], CONTEXT["learner_work"])
 
     def test_teacher_and_stage_control_the_direction_independently(self):
         os.environ["OPENAI_API_KEY"] = "vendor-credential"
