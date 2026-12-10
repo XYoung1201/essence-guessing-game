@@ -20,8 +20,9 @@ export function cardFields(card) {
     ['我的回望', reflection],
     ['我封存的猜想', card.prediction],
     ['改变条件后的预测', card.testPrediction],
-    ['事前把握', confidence(calibration.before)],
-    ['事后把握', confidence(calibration.after)],
+    ...(typeof calibration.before === 'number' && typeof calibration.after === 'number'
+      ? [['把握变化', calibration.before + ' → ' + calibration.after + ' / 5']]
+      : [['事前把握', confidence(calibration.before)], ['事后把握', confidence(calibration.after)]]),
     ...(card.practice || []).map(({ label, text }) => [label, text]),
     ...(card.milestones || []).map(({ island, name }) => [island, name]),
     [card.mode ? '迁移一题' : '我的迁移', card.transfer],

@@ -45,6 +45,10 @@
 
 完整说明见 `references/learning-science.md`(给主持人看;游戏对话里不讲这些术语)。
 
+## 训练框架
+
+每一种练习都回答三个问题:练什么、好玩在哪、要留下什么证据。主持人和岛民的话术有六条硬约束(一回合只做一件事、整段至多一个问号、不空夸、不讲课、只说原初词、一百二十字内),玩家的每一步回答有对应的自查项,评审按四判准和九个病名进行。详见 `references/training-framework.md`。
+
 ## 谁适合用
 
 - 想提升表达、定义、概念分析能力的人
@@ -95,6 +99,7 @@ git clone https://github.com/XYoung1201/essence-guessing-game.git "$env:USERPROF
 ├── assets/icon.svg                   # 技能图标
 └── references/
     ├── game-protocol.md              # 四幕运行手册(含一局总览、状态机、随身口令)
+    ├── training-framework.md         # 训练框架:三栏总图、话术六条、回答自查、评审标准、界面展示规范
     ├── archipelago.md                # 失语群岛:十六岛、常驻居民、群岛词典、远征
     ├── world-bestiary.md             # 十六族居民图鉴与选族速查
     ├── quick-games.md                # 十二种快局与串烧套餐
