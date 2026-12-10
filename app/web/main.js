@@ -1,6 +1,7 @@
 import { icon, fillIcons } from './icons.js';
 import { openRound } from './round.js';
 import { cardFields } from './card.js';
+import { openHost, hostRequest } from './host.js';
 
 const regions = [
   {
@@ -9,7 +10,7 @@ const regions = [
     place: '雾灯港',
     color: '#78603f',
     tint: '#f4ead8',
-    thumb: '/art/scenes/market.webp',
+    thumb: 'art/scenes/market.webp',
     description: [
       '渡船穿过薄雾，停在一座遗忘了词语的海港。',
       '循着线索，帮岛民把概念讲清，再为它起一个新名字。',
@@ -132,7 +133,17 @@ const choice = {
   scope: typeof stored.scope === 'string' ? stored.scope : '全部',
   teacher: teachers.some((t) => t.id === stored.teacher) ? stored.teacher : 'guide',
   provider: typeof stored.provider === 'string' ? stored.provider : 'local',
+  hostModel: typeof stored.hostModel === 'string' ? stored.hostModel : 'deepseek-flash',
 };
+// The DeepSeek key lives only in this browser: this tab by default, this device if the player asks.
+function modelKey() {
+  return read(sessionStorage, 'deepseekKey', '') || read(localStorage, 'deepseekKey', '') || '';
+}
+function storeKey(value, remember) {
+  remove(sessionStorage, 'deepseekKey');
+  remove(localStorage, 'deepseekKey');
+  if (value) write(remember ? localStorage : sessionStorage, 'deepseekKey', value);
+}
 let catalog = null,
   running = false,
   fetchingCatalog = false,
@@ -187,7 +198,7 @@ function updateHero() {
   const route = selected(),
     image = $('#hero-art');
   $('#hero').dataset.domain = route.id;
-  image.src = '/art/' + route.id + '.webp';
+  image.src = 'art/' + route.id + '.webp';
   $('#hero-tag').textContent = '群岛航线 · ' + route.name;
   $('#hero-title').textContent = route.place;
   $('#hero-description').replaceChildren(
@@ -211,7 +222,7 @@ function renderExplore() {
       button.dataset.category = region.id;
       button.style.setProperty('--accent', region.color);
       button.style.setProperty('--accent-bg', region.tint);
-      const picture = art(region.thumb || '/art/' + region.id + '.webp', 'domain-picture');
+      const picture = art(region.thumb || 'art/' + region.id + '.webp', 'domain-picture');
       const info = make('span', 'domain-info'),
         sym = make('span', 'domain-icon'),
         words = make('span');
@@ -258,7 +269,7 @@ function renderExplore() {
         head = make('span');
       head.append(make('strong', 'teacher-name', t.name), make('span', 'teacher-role', t.title));
       info.append(head, make('span', 'teacher-desc', t.description));
-      b.append(art('/art/' + t.id + '.webp', 'teacher-portrait'), info);
+      b.append(art('art/' + t.id + '.webp', 'teacher-portrait'), info);
       if (active) b.append(pickBadge());
       return b;
     }),
@@ -355,6 +366,57 @@ function modeBook() {
   activate(groups[0]);
   showSheet('玩法册', [tabs, label, select, description, controls]);
 }
+function keySection() {
+  const box = make('div', 'key-field');
+  const label = make('label', 'mode-select-label', 'DeepSeek 密钥（让 AI 按技能主持整局）');
+  const field = make('input');
+  field.type = 'password';
+  field.autocomplete = 'off';
+  field.spellcheck = false;
+  field.placeholder = 'sk-…';
+  field.value = modelKey();
+  label.htmlFor = field.id = 'deepseek-key';
+  const modelLabel = make('label', 'mode-select-label', '模型');
+  const model = make('select');
+  modelLabel.htmlFor = model.id = 'deepseek-model';
+  for (const m of catalog?.hostModels || [{ id: 'deepseek-flash', name: 'DeepSeek Flash' }]) {
+    const o = make('option', '', m.name);
+    o.value = m.id;
+    model.append(o);
+  }
+  model.value = choice.hostModel;
+  const remember = make('label', 'key-remember');
+  const check = make('input');
+  check.type = 'checkbox';
+  check.checked = !!read(localStorage, 'deepseekKey', '');
+  remember.append(check, '在这台设备上记住（不勾选则关掉标签页即清除）');
+  const privacy = make(
+    'p',
+    'model-note',
+    '密钥只保存在你的浏览器里。每次对话时随请求转交 DeepSeek，服务器不保存、不写日志。不填密钥时，由本地导师按词卡陪练。',
+  );
+  const actions = make('div', 'sheet-actions');
+  actions.append(
+    makeButton('button outline', '清除密钥', () => {
+      storeKey('', false);
+      field.value = '';
+      toast('密钥已从这个浏览器清除。');
+    }),
+    makeButton('button pine', '保存密钥', () => {
+      const value = field.value.trim();
+      if (value && !/^[A-Za-z0-9._-]{16,200}$/.test(value)) {
+        toast('密钥格式看起来不对，请检查。');
+        return;
+      }
+      storeKey(value, check.checked);
+      choice.hostModel = model.value;
+      saveChoice();
+      toast(value ? '已保存。下一次探索将由 AI 主持。' : '未填写密钥，将使用本地导师。');
+    }),
+  );
+  box.append(label, field, modelLabel, model, remember, privacy, actions);
+  return box;
+}
 function settings() {
   const note = make('p', '', '选择随行导师使用的对话模型。本地导师可直接使用。');
   const form = make('form');
@@ -403,7 +465,9 @@ function settings() {
       toast('模型选择已保存，将用于下一次探索。');
     }),
   );
-  showSheet('模型设置', [note, form, tip, controls]);
+  const legacy = make('details');
+  legacy.append(make('summary', '', '按词卡分步练习时使用的模型（服务端配置）'), note, form, tip, controls);
+  showSheet('模型设置', [keySection(), legacy]);
 }
 function addCard(card, session) {
   if (!card || !session?.id) return;
@@ -453,8 +517,59 @@ function setBusy(busy) {
   if (busy) $('#start-round span').textContent = '准备航线…';
   else $('#start-round span').textContent = '开始探索';
 }
+function addHostCard(card, session) {
+  addCard(
+    { ...card, mode: card.mode ? { title: card.mode } : undefined },
+    {
+      ...session,
+      concept: session.conceptId ? { id: session.conceptId } : undefined,
+      scene: session.modeTitle || regions.find((r) => r.id === session.category)?.place,
+    },
+  );
+}
+function presentHost(session, label) {
+  const scene = label || session.modeTitle || regions.find((r) => r.id === session.category)?.place || '失语群岛';
+  resume = { id: session.id, scene, kind: 'host' };
+  write(sessionStorage, 'session', resume);
+  renderExplore();
+  openHost(session, {
+    title: scene,
+    getKey: modelKey,
+    onCard: addHostCard,
+    onClose: (latest) => {
+      if (latest.act === 'done') {
+        resume = null;
+        remove(sessionStorage, 'session');
+      }
+      renderExplore();
+      if (page === 'journal') renderJournal();
+    },
+  });
+}
+async function startHost(concept, mode) {
+  setBusy(true);
+  $('#start-round span').textContent = '主持人备局…';
+  const payload = {
+    category: concept?.category || choice.category,
+    scope: concept?.scope || choice.scope,
+    teacher: choice.teacher,
+    model: choice.hostModel,
+  };
+  if (mode) payload.mode = mode;
+  if (concept) payload.conceptId = concept.id;
+  try {
+    const session = await hostRequest('api/host/sessions', modelKey(), payload);
+    if ($('#sheet').open) $('#sheet').close();
+    presentHost(session, concept?.scene);
+  } catch (err) {
+    toast(err.message);
+  } finally {
+    setBusy(false);
+  }
+}
 async function start(concept, mode) {
   if (running) return;
+  if (modelKey()) return startHost(concept, mode);
   setBusy(true);
   const payload = { ...choice };
   if (mode) payload.mode = mode;
@@ -464,7 +579,7 @@ async function start(concept, mode) {
     payload.conceptId = concept.id;
   }
   try {
-    const session = await request('/api/sessions', {
+    const session = await request('api/sessions', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -475,6 +590,10 @@ async function start(concept, mode) {
     }
     if ($('#sheet').open) $('#sheet').close();
     present(session);
+    if (!read(sessionStorage, 'localNoticeShown', false)) {
+      write(sessionStorage, 'localNoticeShown', true);
+      toast('本局由本地导师按词卡陪练。想让 AI 按技能灵活主持，请在「模型设置」填入 DeepSeek 密钥。');
+    }
   } catch (err) {
     if ($('#sheet').open) {
       let message = $('#sheet-body [role="alert"]');
@@ -493,7 +612,8 @@ async function continueRound() {
   if (running || !resume) return;
   setBusy(true);
   try {
-    present(await request('/api/sessions/' + encodeURIComponent(resume.id)));
+    if (resume.kind === 'host') presentHost(await hostRequest('api/host/sessions/' + encodeURIComponent(resume.id)), resume.scene);
+    else present(await request('api/sessions/' + encodeURIComponent(resume.id)));
   } catch (err) {
     if (err.status === 404 || err.status === 410) {
       resume = null;
@@ -526,7 +646,7 @@ function setupAtlas() {
   renderAtlas();
 }
 function sceneCover(concept) {
-  const img = art(concept.visual?.backdrop || '/art/' + concept.category + '.webp', '');
+  const img = art(concept.visual?.backdrop || 'art/' + concept.category + '.webp', '');
   img.loading = 'lazy';
   const v = Number(concept.visual?.variation || 0);
   img.style.objectPosition = 35 + (v % 30) + '% ' + (38 + (v % 25)) + '%';
@@ -682,7 +802,7 @@ async function loadCatalog() {
   if (fetchingCatalog) return;
   fetchingCatalog = true;
   try {
-    catalog = await request('/api/catalog');
+    catalog = await request('api/catalog');
     if (!catalog.providers.some((p) => p.id === choice.provider && p.configured))
       choice.provider = 'local';
     loadError = false;

@@ -609,6 +609,126 @@
   font: inherit;
 }
 
+/* AI-hosted round */
+.host-dialog {
+  width: min(820px, calc(100vw - 24px));
+  height: min(92dvh, 900px);
+  display: none;
+  flex-direction: column;
+  overflow: hidden;
+}
+.host-dialog[open] {
+  display: flex;
+}
+.host-act {
+  margin-left: auto;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--pale);
+  color: var(--pine);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.host-log {
+  flex: 1;
+  overflow-y: auto;
+  padding: 18px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.host-msg {
+  max-width: 88%;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+.host-msg.player {
+  align-self: flex-end;
+  background: var(--pale);
+}
+.host-who {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+  margin-bottom: 2px;
+}
+.host-text p {
+  margin: 0 0 8px;
+  line-height: 1.75;
+}
+.host-text p:last-child {
+  margin-bottom: 0;
+}
+.host-typing {
+  color: var(--muted);
+  padding-left: 6px;
+}
+.host-error:empty {
+  display: none;
+}
+.host-error {
+  margin: 0 22px;
+}
+.host-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 22px 0;
+}
+.host-chips .pill {
+  font-size: 13px;
+  padding: 3px 11px;
+}
+.host-form {
+  display: flex;
+  gap: 10px;
+  align-items: flex-end;
+  padding: 10px 22px 6px;
+}
+.host-input {
+  flex: 1;
+  resize: vertical;
+  min-height: 52px;
+}
+.host-note {
+  margin: 0;
+  padding: 0 22px 12px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.key-field {
+  display: grid;
+  gap: 6px;
+  margin: 14px 0 6px;
+}
+.key-field input[type='password'],
+.key-field select {
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.key-remember {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 14px;
+}
+@media (max-width: 640px) {
+  .host-log,
+  .host-form {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+  .host-msg {
+    max-width: 96%;
+  }
+}
+.host-chips .pill {
+  border-color: var(--line);
+  background: var(--surface);
 /* Training track: what the player has already laid down, and what comes next. */
 .round-track-slot:empty {
   display: none;

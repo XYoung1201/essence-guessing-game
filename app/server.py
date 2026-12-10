@@ -11,12 +11,16 @@ from urllib.parse import unquote, urlsplit
 
 if __package__:
     from .game import GameError, GameStore
+    from .host import MODELS, HostError, HostStore
 else:
     from game import GameError, GameStore
+    from host import MODELS, HostError, HostStore
 
 APP = Path(__file__).resolve().parent
 MAX_BODY = 16_384
 SESSION_PATH = re.compile(r"/api/sessions/([A-Za-z0-9_-]{16,64})(/turn)?")
+HOST_PATH = re.compile(r"/api/host/sessions/([A-Za-z0-9_-]{16,64})(/turn)?")
+KEY_HEADER = "X-DeepSeek-Key"
 ASSET_TYPES = {".html", ".css", ".js", ".mjs", ".svg", ".webp", ".jpg", ".jpeg",
                ".png", ".ico", ".avif", ".woff", ".woff2", ".ttf", ".otf"}
 
@@ -42,6 +46,10 @@ class Handler(BaseHTTPRequestHandler):
     server_version = "EssenceGame/1"
     sys_version = ""
     timeout = 15
+
+    def model_key(self):
+        values = self.headers.get_all(KEY_HEADER, [])
+        return values[0].strip() if len(values) == 1 else None
 
     def json_response(self, status, value):
         body = json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
@@ -105,12 +113,18 @@ class Handler(BaseHTTPRequestHandler):
         try:
             path = urlsplit(self.path).path
             session = SESSION_PATH.fullmatch(path)
+            hosted = HOST_PATH.fullmatch(path)
             games = self.server.games
+            hosts = self.server.hosts
             if self.command in ("GET", "HEAD"):
                 if path == "/api/health":
                     return self.json_response(200, {"ok": True})
                 if path == "/api/catalog":
-                    return self.json_response(200, games.catalog())
+                    catalog = games.catalog()
+                    catalog["hostModels"] = [{"id": k, "name": v} for k, v in MODELS.items()]
+                    return self.json_response(200, catalog)
+                if hosted and hosted.group(2) is None:
+                    return self.json_response(200, hosts.get(hosted.group(1)))
                 if session and session.group(2) is None:
                     return self.json_response(200, games.get(session.group(1)))
                 if not path.startswith("/api/"):
@@ -120,8 +134,12 @@ class Handler(BaseHTTPRequestHandler):
                     return self.json_response(201, games.create(self.read_json()))
                 if session and session.group(2):
                     return self.json_response(200, games.turn(session.group(1), self.read_json()))
+                if path == "/api/host/sessions":
+                    return self.json_response(201, hosts.create(self.read_json(), self.model_key()))
+                if hosted and hosted.group(2):
+                    return self.json_response(200, hosts.turn(hosted.group(1), self.read_json(), self.model_key()))
             raise GameError("找不到这个接口。", 404)
-        except GameError as error:
+        except (GameError, HostError) as error:
             self.json_response(error.status, {"error": str(error)})
         except (BrokenPipeError, ConnectionResetError, TimeoutError):
             self.close_connection = True
@@ -135,6 +153,7 @@ def make_server(host="127.0.0.1", port=3000, data_dir=APP / "data", web_root=APP
     games = GameStore(data_dir)
     server = ThreadingHTTPServer((host, port), Handler)
     server.games = games
+    server.hosts = HostStore(games)
     server.web_root = Path(web_root).resolve()
     return server
 

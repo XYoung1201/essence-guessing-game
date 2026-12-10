@@ -39,14 +39,14 @@ def illustration(category, row, revealed=False):
         if score > best_score:
             best_score, backdrop, resident = score, place, inhabitant
     directory = "" if backdrop in DEFAULT_RESIDENT else "scenes/"
-    image = f"/art/{directory}{backdrop}.webp"
+    image = f"art/{directory}{backdrop}.webp"
     if revealed and row.get("id"):
         filename = blake2s(row["id"].encode(), digest_size=7).hexdigest() + ".webp"
         if (WEB / "art" / "concepts" / filename).is_file():
-            image = f"/art/concepts/{filename}"
+            image = f"art/concepts/{filename}"
     return {
         "backdrop": image,
-        "resident": f"/art/residents/{resident}.webp",
+        "resident": f"art/residents/{resident}.webp",
         "residentName": RESIDENT_NAMES[resident],
         "variation": crc32(title.encode("utf-8")) % 1000,
     }
