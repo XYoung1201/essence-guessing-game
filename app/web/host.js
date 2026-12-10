@@ -34,7 +34,7 @@ export async function hostRequest(path, key, payload) {
 
 function paragraphs(text) {
   const box = el('div', 'host-text');
-  for (const part of text.split(/\n{2,}/)) {
+  for (const part of text.replace(/\*\*(.+?)\*\*/g, '$1').split(/\n{2,}/)) {
     const p = el('p');
     part.split('\n').forEach((line, i) => {
       if (i) p.append(document.createElement('br'));
