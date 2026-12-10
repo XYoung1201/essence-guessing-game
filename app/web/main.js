@@ -571,7 +571,7 @@ async function start(concept, mode) {
   if (running) return;
   if (modelKey()) return startHost(concept, mode);
   setBusy(true);
-  const payload = { ...choice };
+  const { hostModel, ...payload } = choice;
   if (mode) payload.mode = mode;
   if (concept) {
     payload.category = concept.category;
