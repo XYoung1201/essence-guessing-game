@@ -107,3 +107,24 @@ class ApiTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CacheTests(unittest.TestCase):
+    def test_code_urls_are_versioned(self):
+        server = make_server(port=0)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            conn = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=10)
+            conn.request("GET", "/")
+            response = conn.getresponse()
+            page = response.read().decode()
+            self.assertEqual(response.getheader("Cache-Control"), "no-store")
+            self.assertIn(f'src="main.js?v={server.code_version}"', page)
+            conn.request("GET", "/main.js")
+            script = conn.getresponse().read().decode()
+            self.assertIn(f"from './host.js?v={server.code_version}'", script)
+            conn.close()
+        finally:
+            server.shutdown()
+            server.server_close()

@@ -1,6 +1,7 @@
 """Serve the game and its JSON API using only the Python standard library."""
 
 import argparse
+import hashlib
 import json
 import mimetypes
 import re
@@ -21,6 +22,8 @@ MAX_BODY = 16_384
 SESSION_PATH = re.compile(r"/api/sessions/([A-Za-z0-9_-]{16,64})(/turn)?")
 HOST_PATH = re.compile(r"/api/host/sessions/([A-Za-z0-9_-]{16,64})(/turn)?")
 KEY_HEADER = "X-DeepSeek-Key"
+# Versioned code URLs: a deploy changes the version, so no browser or CDN keeps old code.
+CODE_REFERENCE = re.compile(r"""((?:href|src)="|from ')(\./)?([A-Za-z0-9_-]+\.(?:js|css))(["'])""")
 ASSET_TYPES = {".html", ".css", ".js", ".mjs", ".svg", ".webp", ".jpg", ".jpeg",
                ".png", ".ico", ".avif", ".woff", ".woff2", ".ttf", ".otf"}
 
@@ -95,6 +98,12 @@ class Handler(BaseHTTPRequestHandler):
         except (FileNotFoundError, IsADirectoryError, PermissionError, RuntimeError, ValueError):
             raise GameError("找不到这个页面。", 404) from None
         with file:
+            if resource.suffix in (".html", ".js", ".css"):
+                body = CODE_REFERENCE.sub(
+                    lambda m: f"{m[1]}{m[2] or ''}{m[3]}?v={self.server.code_version}{m[4]}",
+                    file.read().decode("utf-8")).encode("utf-8")
+            else:
+                body = None
             content_type = mimetypes.guess_type(resource.name)[0] or "application/octet-stream"
             if resource.suffix in (".js", ".mjs"):
                 content_type = "text/javascript"
@@ -102,12 +111,15 @@ class Handler(BaseHTTPRequestHandler):
                 content_type += "; charset=utf-8"
             self.send_response(200)
             self.send_header("Content-Type", content_type)
-            self.send_header("Content-Length", str(resource.stat().st_size))
-            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Content-Length", str(len(body) if body is not None else resource.stat().st_size))
+            self.send_header("Cache-Control", "no-store" if body is not None else "no-cache")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.end_headers()
             if self.command != "HEAD":
-                shutil.copyfileobj(file, self.wfile)
+                if body is not None:
+                    self.wfile.write(body)
+                else:
+                    shutil.copyfileobj(file, self.wfile)
 
     def route(self):
         try:
@@ -155,6 +167,11 @@ def make_server(host="127.0.0.1", port=3000, data_dir=APP / "data", web_root=APP
     server.games = games
     server.hosts = HostStore(games)
     server.web_root = Path(web_root).resolve()
+    digest = hashlib.sha256()
+    for path in sorted(server.web_root.glob("*")):
+        if path.suffix in (".html", ".js", ".css"):
+            digest.update(path.name.encode() + path.read_bytes())
+    server.code_version = digest.hexdigest()[:10]
     return server
 
 
