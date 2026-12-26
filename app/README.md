@@ -28,6 +28,10 @@ python3 app/server.py --host 127.0.0.1 --port 3000
 
 在运行服务的电脑上，用浏览器访问 `http://127.0.0.1:3000`。Windows 可使用 `py -3` 代替 `python3`。在云环境中，将主机参数设为 `--host 0.0.0.0`，通过环境的 3000 端口访问。前端入口为 `web/index.html`，词库和对话接口由同一个 Python 服务提供。程序和插画都在本地，无需安装前端工具或下载依赖。
 
+## 添加到手机主屏幕
+
+用手机浏览器打开网页后，iPhone 在 Safari 的分享菜单里选「添加到主屏幕」，Android 在 Chrome 菜单里选「添加到主屏幕」或「安装应用」，桌面上会出现罗盘图标，名称为「失语群岛」。图标在 `web/icons/`，由 `web/compass.svg` 绘出；名称和配色写在 `web/manifest.webmanifest`。
+
 ## AI 主持（DeepSeek）
 
 在右上角「模型设置」填入 DeepSeek 密钥后，「开始探索」、玩法册和图鉴都会改由 AI 主持整局。主持规则直接取自仓库根目录的 `SKILL.md`、`references/game-protocol.md`、`references/archipelago.md` 和 `references/world-bestiary.md`；点名快局或变体时，再附上 `quick-games.md` 或 `variant-rounds.md` 里对应的一节。模型自己掌握四幕节奏、造界、居民盘问、命名审查和收卡，网页只负责转发对话、拦下泄露谜底的回复，并把本质卡存进航行手记。

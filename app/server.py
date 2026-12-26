@@ -25,7 +25,7 @@ KEY_HEADER = "X-DeepSeek-Key"
 # Versioned code URLs: a deploy changes the version, so no browser or CDN keeps old code.
 CODE_REFERENCE = re.compile(r"""((?:href|src)="|from ')(\./)?([A-Za-z0-9_-]+\.(?:js|css))(["'])""")
 ASSET_TYPES = {".html", ".css", ".js", ".mjs", ".svg", ".webp", ".jpg", ".jpeg",
-               ".png", ".ico", ".avif", ".woff", ".woff2", ".ttf", ".otf"}
+               ".png", ".ico", ".avif", ".woff", ".woff2", ".ttf", ".otf", ".webmanifest"}
 
 
 def equal_origin(origin, host):
@@ -107,6 +107,8 @@ class Handler(BaseHTTPRequestHandler):
             content_type = mimetypes.guess_type(resource.name)[0] or "application/octet-stream"
             if resource.suffix in (".js", ".mjs"):
                 content_type = "text/javascript"
+            elif resource.suffix == ".webmanifest":
+                content_type = "application/manifest+json"
             if content_type.startswith("text/"):
                 content_type += "; charset=utf-8"
             self.send_response(200)
